@@ -206,7 +206,7 @@ export async function getOrdersByIds(orderIds: number[]): Promise<OrderRecord[]>
   if (!orderIds.length) return [];
   const result = await post<OrderRecord[]>(
     'script/template/repair_api',
-    { is_var: 1, s_t_data: { action: 'getOrdersByIds', order_ids: orderIds } }
+    { is_var: 1, s_t_data: { action: 'getOrdersByIds', orderIds } }
   );
   const data = result && Array.isArray(result) ? result : [];
   return data;

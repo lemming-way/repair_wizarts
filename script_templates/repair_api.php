@@ -41,7 +41,7 @@ $out = call_user_func(function() {
     else {
       $current_user_id = 0;
     }
-    $current_user_role = isset($_SESSION['id_role']) ? intval($_SESSION['id_role']) : 0;
+    $current_user_role = $current_user_id && isset($_SESSION['id_role']) ? intval($_SESSION['id_role']) : 0;
     $active_role = isset($this->id_role) ? intval($this->id_role) : $current_user_role;
     if ($current_user_role === 2 && $active_role === 1) $current_user_role = 1;
     //~ $current_user_status = $_SESSION['id_verification_status'];
@@ -349,7 +349,7 @@ $out = call_user_func(function() {
         'SELECT `c`.`id_user` ' .
         'FROM `users` `c` ' .
         ($context['u_id'] ? 'JOIN `users` `u` ON `u`.`id_user`=:user AND `u`.`deleted`=0 ' : '') .
-        'WHERE `c`.`id_role`=2 AND `c`.`deleted`=0 AND `c`.`id_city`=:city AND `c`.`active`>0 '.
+        'WHERE `c`.`id_role`=2 AND `c`.`deleted`=0 AND `c`.`id_city`=:city AND `c`.`active`>0 AND `c`.`id_verification_status`=2 '.
           'AND IF(JSON_VALID(`c`.`json`),' .
             'JSON_LENGTH(JSON_EXTRACT(`c`.`json`,CONCAT(\'$.services."\',:product,\'"\')))>0 ' .
             'AND (:isOnline=0 OR `c`.`json`->\'$.isOnline\'=TRUE),' .
@@ -366,9 +366,11 @@ $out = call_user_func(function() {
       );
       return $results;
 
-      // Установить статус верификации водителя без участия администратора
+    // Установить статус верификации водителя без участия администратора
+    // Временное решение - верификация должна выполняться администратором
     case 'markUserAsVerified':
-      $sql = 'UPDATE `users` SET `id_verification_status`=2 WHERE `id_user`=:user';
+      if ($context['u_id'] <= 0) $die(403, 'Unauthorized.');
+      $sql = 'UPDATE `users` SET `id_verification_status`=2 WHERE `id_user`=:user AND (`id_verification_status` IS NULL OR `id_verification_status`=1)';
       return $query($sql, [ 'user' => $context['u_id'] ]);
 
     // ================================================
@@ -412,13 +414,18 @@ $out = call_user_func(function() {
                   ($flags & 3) === 2 ? '>0' :
                   '>=0'
                 )) .
-            (($flags & 6) === 6 ?   // Здесь только прямые заказы мастеру, которые ещё не взяты в работу
+            (($flags & 2) === 2 && ($flags & 20) > 0 ?   // Здесь только прямые заказы мастеру, которые ещё не взяты в работу или отменены
               ' UNION ' .
                 'SELECT `o`.`id_order`,`o`.`create_datetime` ' .
                 'FROM `order_driver_select` `ds` ' .
                 'JOIN `order` `o` ON `o`.`id_order`=`ds`.`id_order` ' .
-                'WHERE `ds`.`id_user`=:user AND `o`.`only_offer`>0 ' .
-                  'AND `o`.`id_order_status`=6'
+                'WHERE `ds`.`id_user`=:user AND `ds`.`cancel`=0 ' .
+                  'AND `o`.`only_offer`>0 ' .
+                  'AND `o`.`id_order_status`' . (
+                    ($flags & 20) === 4 ? '=6' : (
+                    ($flags & 20) === 16 ? '=3' :
+                    'IN(3,6)'
+                  ))
               : ''
             ) .
             (($flags & 5) === 5 ?   // Здесь только новые заказы с биржи
@@ -463,6 +470,11 @@ $out = call_user_func(function() {
 
     // Получить данные заказов по их ID
     case 'getOrdersByIds':
+      if ($context['u_id'] <= 0) $die(403, 'Unauthorized.');
+      $order_ids = isset($data['orderIds']) && is_array($data['orderIds']) ?
+        array_filter(array_map('intval', $data['orderIds']), function($id) { return $id > 0; }) :
+        [];
+      if (!$order_ids) $die(400, "Order IDs not set.");
       $sql = 'SELECT ' .
                 '`o`.`id_order` AS `id`,' .
                 '`o`.`client` AS `client`,' .
@@ -515,7 +527,7 @@ $out = call_user_func(function() {
                 :
                 ''
               ) .
-              'JOIN (SELECT * FROM `users` WHERE `id_user`=:u_id AND `deleted`=0 AND JSON_VALID(`json`)) `u` ' .
+              'JOIN (SELECT * FROM `users` WHERE `id_user`=:user AND `deleted`=0 AND JSON_VALID(`json`)) `u` ' .
               ($context['u_role'] === 2 ?
                 'JOIN LATERAL (' .
                   'SELECT COUNT(1) AS `count` ' .
@@ -531,7 +543,7 @@ $out = call_user_func(function() {
                   'ON `d`.`id_order`=`o`.`id_order` ' .
                   'AND `d`.`id_order_driver_status` IN(1,2,3,4,5,6) '.
                   'AND `d`.`not_deleted`=1 '.
-                  'AND `d`.`id_user`=:u_id '
+                  'AND `d`.`id_user`=:user '
               :
                 'LEFT JOIN LATERAL (' .
                   'SELECT ' .
@@ -549,13 +561,13 @@ $out = call_user_func(function() {
                   'WHERE `d`.`id_order`=`o`.`id_order` AND `d`.`id_order_driver_status` IN(1,3,4,5,6) AND `d`.`not_deleted`=1 ' .
                     'AND JSON_CONTAINS(`u`.`json`,CAST(`d`.`id_user` AS JSON),\'$.blackList\') IS NOT TRUE ' .
                     'AND IF(JSON_VALID(`du`.`json`),' .
-                      'JSON_CONTAINS(`du`.`json`,CAST(:u_id AS JSON),\'$.blackList\') IS NOT TRUE,' .
+                      'JSON_CONTAINS(`du`.`json`,CAST(:user AS JSON),\'$.blackList\') IS NOT TRUE,' .
                     '0)' .
                 ') `d` ON TRUE '
               ) .
               ($context['u_role'] === 2 ?
                 'LEFT JOIN `order_driver_select` `ds` ' .
-                  'ON `o`.`only_offer`>0 AND `ds`.`id_order`=`o`.`id_order` AND `ds`.`id_user`=:u_id '
+                  'ON `o`.`only_offer`>0 AND `ds`.`id_order`=`o`.`id_order` AND `ds`.`id_user`=:user AND `ds`.`cancel`=0 '
               :
                 'LEFT JOIN LATERAL (' .
                   'SELECT `ds`.`id_user`,0 AS `cancel` ' .
@@ -573,7 +585,7 @@ $out = call_user_func(function() {
               'LEFT JOIN `sprset` `p` ' .
                 'ON `p`.`tip`=\'product\' ' .
                 'AND `p`.`id`=`o`.`options`->>\'$.product\' ' .
-              'WHERE `o`.`id_order` IN(:order_ids) ' .
+              'WHERE `o`.`id_order` IN(:orderIds) ' .
                 ($context['u_role'] === 2 ?
                   'AND (' .
                     '(' .
@@ -590,17 +602,17 @@ $out = call_user_func(function() {
                     'OR `d`.`id_order` IS NOT NULL' .
                   ')'
                 :
-                  'AND `o`.`client`=:u_id'
+                  'AND `o`.`client`=:user'
                 );
       $options = [
         'json_fields' => ['contractor_offers', 'contractor_offer', 'services', 'images'],
         'numeric_fields' => [
           'id', 'client', 'contractor', 'city', 'latitude', 'longitude', 'order_status', 'contractor_status',
-          'is_direct', 'client_rating', 'contractor_rating', 'desired_price', 'contractor_price', 'agreed_price',
-          'offers_count', 'contractor_canceled', 'payment_way', 'invited_contractor', 'product', 'cancel_requested_by'
+          'is_direct', 'client_opinion', 'contractor_opinion', 'desired_price', 'contractor_price', 'agreed_price',
+          'offers_count', 'contractor_canceled', 'payment_way', 'invited_contractor', 'productId', 'cancel_requested_by'
         ]
       ];
-      return $query($sql, $data, $options);
+      return $query($sql, ['orderIds' => $order_ids, 'user' => $context['u_id']], $options);
 
     // Создать новый заказ
     case 'createOrder':
@@ -853,10 +865,11 @@ $out = call_user_func(function() {
         $result = $query(
           'INSERT INTO `message`' .
           '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-          '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+          '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
           [
             'order' => $order_id,
+            'user' => $context['u_id'],
             'contractor' => $contractor_id,
             'rtype' => $chat_recipient_type,
             'mtype' => $message_system,
@@ -1048,7 +1061,7 @@ $out = call_user_func(function() {
           'UPDATE `order` SET ' . join(',', $updates) . ' WHERE `id_order`=:order',
           [
             'order' => $order_id, 'client' => $context['u_id'], 'address' => $address,
-            'price' => $price, 'description' => $description, 'attachments' => $new_attachments
+            'price' => $price, 'description' => $description, 'attachments' => $new_attachments ?? []
           ]
         );
         if (empty($ret['rows'])) $die(500, 'Database error.');
@@ -1074,6 +1087,7 @@ $out = call_user_func(function() {
         if ($active_drivers) {
           $inserts = [];
           $oid = $sql_escape($order_id);
+          $user = $sql_escape($context['u_id']);
           $rtype = $chat_recipient_type;
           $mtype = $message_system;
           foreach ($active_drivers as $driver) {
@@ -1082,12 +1096,12 @@ $out = call_user_func(function() {
               'text' => "Пользователь $username изменил условия заказа.",
               'eventType' => 'ORDER_UPDATE'
             ], JSON_UNESCAPED_UNICODE + JSON_UNESCAPED_SLASHES));
-            $inserts[] = "(4,2,CONCAT($oid,':',$uid),$rtype,'',$value,0,NOW(0),$mtype)";
+            $inserts[] = "(4,2,CONCAT($oid,':',$uid),$rtype,'',$value,0,NOW(0),$user,$mtype)";
           }
           $result = $query(
             'INSERT INTO `message`(' .
               '`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-              '`last_edit_datetime`,`create_datetime`,`id_message_type`' .
+              '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`' .
             ') VALUES' . join(',', $inserts),
             []
           );
@@ -1126,7 +1140,7 @@ $out = call_user_func(function() {
         [ 'numeric_fields' => ['id_order_status', 'cancel_requested_by', 'is_offer'] ]
       );
       if ($result === null) $die(400, 'Order not found.');
-      $ostate = $result;
+      $ostate = $result['id_order_status'];
       if ($ostate !== 1 && $ostate !== 6 && $ostate !== 2) {
         $die(400, 'Invalid order state.');
       }
@@ -1184,10 +1198,11 @@ $out = call_user_func(function() {
         $result = $query(
           'INSERT INTO `message`' .
           '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-          '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+          '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
           [
             'order' => $order_id,
+            'user' => $context['u_id'],
             'contractor' => $cancel_requested_by,
             'rtype' => $chat_recipient_type,
             'mtype' => $message_system,
@@ -1212,22 +1227,23 @@ $out = call_user_func(function() {
         if ($active_drivers) {
           $inserts = [];
           $oid = $sql_escape($order_id);
+          $user = $sql_escape($context['u_id']);
           $rtype = $chat_recipient_type;
           $mtype = $message_system;
           foreach ($active_drivers as $driver) {
             $uid = $sql_escape($driver);
             $value = $sql_escape(json_encode([
-              'text' => $cancel_requested_by === $driver['id_user'] ?
+              'text' => $cancel_requested_by === $driver ?
                 "Пользователь $username согласился отменить заказ." :
                 "Пользователь $username отменил заказ.",
               'eventType' => 'ORDER_CANCEL'
             ], JSON_UNESCAPED_UNICODE + JSON_UNESCAPED_SLASHES));
-            $inserts[] = "(4,2,CONCAT($oid,':',$uid),$rtype,'',$value,0,NOW(0),$mtype)";
+            $inserts[] = "(4,2,CONCAT($oid,':',$uid),$rtype,'',$value,0,NOW(0),$user,$mtype)";
           }
           $result = $query(
             'INSERT INTO `message`' .
             '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-            '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
+            '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
             'VALUES' . join(',', $inserts),
             []
           );
@@ -1274,7 +1290,7 @@ $out = call_user_func(function() {
       $cancel_requested = $result['cancel_requested'];
       if ($dstate === null && !$is_offer) $die(400, 'Order not found.');
       $in_proper_state =
-        $ostate === 1 || $ostate == 6 ||   // в ожидании исполнителя
+        (($ostate === 1 || $ostate == 6) && ($dstate === null || $dstate === 1)) ||   // в ожидании исполнителя
         ($ostate === 2 && (
           $dstate === 1 || $dstate === 3 ||  // принят в работу, но работа ещё не начата
           ($cancel_requested && ($dstate === 4 || $dstate === 5 || $dstate === 6))  // в работе, но клиент запросил отмену
@@ -1316,10 +1332,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $context['u_id'],
           'rtype' => $chat_recipient_type,
           'mtype' => $message_system,
@@ -1329,7 +1346,9 @@ $out = call_user_func(function() {
               ($cancel_requested ?
                 "Пользователь $username согласился отменить заказ." :
                 "Пользователь $username отозвал своё предложение."),
-            'eventType' => 'ORDER_CANCEL'
+            'eventType' => !$is_offer && $dstate !== 3 && !$cancel_requested ?
+              'OFFER_REVOKE' :
+              'ORDER_CANCEL'
           ]
         ]
       );
@@ -1389,10 +1408,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $contractor,
           'rtype' => $chat_recipient_type,
           'mtype' => $message_system,
@@ -1442,10 +1462,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $contractor,
           'rtype' => $chat_recipient_type,
           'mtype' => $message_system,
@@ -1505,8 +1526,8 @@ $out = call_user_func(function() {
         'VALUES(:user,1,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
-          'contractor' => $contractor,
           'user' => $context['u_id'],
+          'contractor' => $contractor,
           'rtype' => $chat_recipient_type,
           'mtype' => $message_dispute,
           'value' => $claim
@@ -1518,10 +1539,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`,`id_message_upper`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype,:related)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`,`id_message_upper`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype,:related)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $contractor,
           'rtype' => $chat_recipient_type,
           'mtype' => $message_system,
@@ -1586,7 +1608,8 @@ $out = call_user_func(function() {
           try {
             $result = $query(
               'INSERT INTO `car`(`seats`,`license_plate`,`photo_link`,`json`) ' .
-              'VALUES(4,LPAD(CONV(ROUND(RAND()*4503599627370496),10,36),10,\'$\'),\'\',\'{}\')'
+              'VALUES(4,LPAD(CONV(ROUND(RAND()*4503599627370496),10,36),10,\'$\'),\'\',\'{}\')',
+              []
             );
             $car_id = isset($result['id']) ? $result['id'] : 0;
           }
@@ -1622,10 +1645,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $context['u_id'],
           'rtype' => $chat_recipient_type,
           'mtype' => $message_system,
@@ -1681,27 +1705,22 @@ $out = call_user_func(function() {
 
       $query_transaction();
       $result = $query_one(
-        'SELECT `name`,`family`,`middle` FROM `users` WHERE `id_user`=:user AND `deleted`=0 FOR SHARE',
-        [ 'user' => $context['u_id'] ]
-      );
-      if ($result === null) $die(400, 'User not found.');
-      $username = join(' ', array_filter(array_map('trim', [ $result['name'], $result['middle'], $result['family'] ]), 'strlen'));
-
-      $result = $query_one(
         'SELECT `co`.`id_user` `contractor`,`cl`.`id_user` `client`,' .
-          '`co`.`name`,`co`.`family`,`co`.`middle`,`id_order_driver_status`,`not_deleted`,' .
+          '`co`.`name`,`co`.`family`,`co`.`middle`,`o`.`id_order` `order`,`id_order_driver_status`,`not_deleted`,' .
           'IF(`co`.`id_user` AND `cl`.`id_user`,JSON_CONTAINS(`co`.`json`,CAST(`cl`.`id_user` AS JSON),\'$.blackList\'),0) `bl_client`,' .
           'IF(`co`.`id_user` AND `cl`.`id_user`,JSON_CONTAINS(`cl`.`json`,CAST(`co`.`id_user` AS JSON),\'$.blackList\'),0) `bl_contractor` ' .
-        'FROM `order` `o` ' .
+        'FROM `users` `co` ' .
+        'LEFT JOIN `order` `o` ON `o`.`id_order`=:order AND `only_offer`=0 AND `id_order_status`=1 ' .
+          'AND JSON_CONTAINS_PATH(`co`.`json`,\'one\',CONCAT(\'$.services."\',`o`.`options`->>\'$.product\',\'"\')) ' .
         'LEFT JOIN `order_driver` `d` ON `d`.`id_order`=`o`.`id_order` AND `d`.`id_user`=:contractor ' .
-        'LEFT JOIN `users` `co` ON `co`.`id_user`=:contractor AND `co`.`deleted`=0 AND JSON_VALID(`co`.`json`) ' .
         'LEFT JOIN `users` `cl` ON `cl`.`id_user`=`o`.`client` AND `cl`.`deleted`=0 AND JSON_VALID(`cl`.`json`) ' .
-        'WHERE `o`.`id_order`=:order AND `only_offer`=0 AND `id_order_status`=1 ' .
+        'WHERE `co`.`id_user`=:contractor AND `co`.`deleted`=0 AND JSON_VALID(`co`.`json`) ' .
         'FOR UPDATE OF `o`,`d` FOR SHARE OF `co`,`cl`',
         [ 'order' => $order_id, 'contractor' => $context['u_id'] ],
         [ 'numeric_fields' => ['contractor', 'client', 'id_order_driver_status', 'not_deleted', 'bl_client', 'bl_contractor'] ]
       );
-      if ($result === null) $die(400, 'Order not found.');
+      if ($result === null) $die(400, 'User not found.');
+      if (!$result['order']) $die(400, 'Order not found.');
       if (!$result['contractor'] || !$result['client']) $die(400, 'User not found.');
       if ($result['bl_client']) $die(400, 'Client is blacklisted.');
       if ($result['bl_contractor']) $die(400, 'User is blacklisted.');
@@ -1723,7 +1742,8 @@ $out = call_user_func(function() {
             try {
               $result = $query(
                 'INSERT INTO `car`(`seats`,`license_plate`,`photo_link`,`json`) ' .
-                'VALUES(4,LPAD(CONV(ROUND(RAND()*4503599627370496),10,36),10,\'$\'),\'\',\'{}\')'
+                'VALUES(4,LPAD(CONV(ROUND(RAND()*4503599627370496),10,36),10,\'$\'),\'\',\'{}\')',
+                []
               );
               $car_id = isset($result['id']) ? $result['id'] : 0;
             }
@@ -1790,20 +1810,21 @@ $out = call_user_func(function() {
       }
 
       if ($offer_created) {
-        $ret = $query(
+        $result = $query(
           'INSERT INTO `message`' .
           '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-          '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+          '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
           [
             'order' => $order_id,
+            'user' => $context['u_id'],
             'contractor' => $context['u_id'],
             'value' => [ 'text' => "Пользователь $username откликнулся на заказ.", 'eventType' => 'CONTRACTOR_OFFER' ],
             'rtype' => $chat_recipient_type,
             'mtype' => $message_system
           ]
         );
-        if (empty($ret['id'])) $die(500, 'Database insert error.');
+        if (empty($result['id'])) $die(500, 'Database insert error.');
 
         $ret = $query(
           'UPDATE `order` SET `last_edit_datetime`=NOW(0),`last_edit_user`=:contractor WHERE `id_order`=:order',
@@ -1862,8 +1883,8 @@ $out = call_user_func(function() {
         ($comment !== null || $ready_in !== null ?
           ($price !== null ? ',' : '') .
           '`options`=JSON_SET(`options`' .
-            ($comment !== null ? ',\'comment\',:comment' : '') .
-            ($ready_in !== null ? ',\'readyIn\',CAST(:readyIn AS JSON)' : '') .
+            ($comment !== null ? ',\'$.comment\',:comment' : '') .
+            ($ready_in !== null ? ',\'$.readyIn\',CAST(:readyIn AS JSON)' : '') .
           ') '
           : ''
         ) .
@@ -1879,10 +1900,11 @@ $out = call_user_func(function() {
         $result = $query(
           'INSERT INTO `message`' .
           '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-          '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+          '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+          'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
           [
             'order' => $order_id,
+            'user' => $context['u_id'],
             'contractor' => $context['u_id'],
             'value' => [ 'text' => "Пользователь $username обновил своё предложение.", 'eventType' => 'OFFER_UPDATE' ],
             'rtype' => $chat_recipient_type,
@@ -1943,10 +1965,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $contractor_id,
           'value' => [ 'text' => "Пользователь $username выбрал исполнителя $username_contractor.", 'eventType' => 'ORDER_APPOINT' ],
           'rtype' => $chat_recipient_type,
@@ -1986,10 +2009,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $context['u_id'],
           'value' => [ 'text' => "Пользователь $username приступил к работе.", 'eventType' => 'ORDER_START' ],
           'rtype' => $chat_recipient_type,
@@ -2029,10 +2053,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $context['u_id'],
           'value' => [ 'text' => "Пользователь $username завершил работу.", 'eventType' => 'ORDER_FINISH' ],
           'rtype' => $chat_recipient_type,
@@ -2081,10 +2106,11 @@ $out = call_user_func(function() {
       $result = $query(
         'INSERT INTO `message`' .
         '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
-        '`last_edit_datetime`,`create_datetime`,`id_message_type`) ' .
-        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:mtype)',
+        '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+        'VALUES(4,2,CONCAT(:order,\':\',:contractor),:rtype,\'\',:value,0,NOW(0),:user,:mtype)',
         [
           'order' => $order_id,
+          'user' => $context['u_id'],
           'contractor' => $contractor,
           'value' => [ 'text' => "Пользователь $username подтвердил выполнение работы.", 'eventType' => 'ORDER_COMPLETE' ],
           'rtype' => $chat_recipient_type,
@@ -2343,7 +2369,8 @@ $out = call_user_func(function() {
                 'ON `r1`.`id_message`=`m`.`id_message` ' .
                 'AND `r1`.`id_user`=:u_id ' .
               'LEFT JOIN `messages_read` `r2` ' .
-                'ON `r2`.`id_message`=`m`.`id_message` ' .
+                'ON `m`.`sender_owner`=:u_id AND `m`.`sender_owner_type`=1 ' .
+                'AND `r2`.`id_message`=`m`.`id_message`' .
                 'AND `r2`.`id_user`=' . ($context['u_role'] === 2 ? '`o`.`client` ' : 'SUBSTRING_INDEX(`m`.`recipient_owner`,\':\',-1) ') .
               'WHERE `m`.`id_message` IN(:ids) ' .
                   ($context['u_role'] === 2 ?
