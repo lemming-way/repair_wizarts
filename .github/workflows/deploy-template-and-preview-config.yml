@@ -1,4 +1,4 @@
-name: Deploy repair API test template and configure Preview
+name: Configure production article API for Preview
 
 on:
   workflow_dispatch:
@@ -7,31 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: repair-api-test-page-template
+  group: article-preview-config
   cancel-in-progress: false
 
 jobs:
-  deploy-backend-template:
-    name: Deploy backend test template
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Update repair_api_test_page from repository source and verify
-        env:
-          REPAIR_API_BASE: ${{ secrets.REPAIR_API_BASE }}
-          REPAIR_API_TOKEN: ${{ secrets.REPAIR_API_TOKEN }}
-          REPAIR_API_U_HASH: ${{ secrets.REPAIR_API_U_HASH }}
-        run: |
-          node tests/backend/create-template.mjs
-          node tests/backend/deploy-inspect-article-db.mjs
-
   configure-preview:
     name: Set branch-specific Preview path and rebuild
-    needs: deploy-backend-template
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

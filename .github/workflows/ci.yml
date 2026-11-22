@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - docs/repair-wizards-article-format-v1.3
+      - main
   workflow_dispatch:
 
 permissions:
@@ -42,6 +43,9 @@ jobs:
           php -l script_templates/repair_api_test.php
           php -l script_templates/repair_api_test_page.php
           php -l script_templates/repair_api_comments_public.php
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
 
       - name: ESLint (article renderer, catalog, API and helpers)
         run: >-
