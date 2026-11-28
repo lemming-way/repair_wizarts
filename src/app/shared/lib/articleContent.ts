@@ -1,6 +1,6 @@
 import SERVER_PATH from 'config/SERVER_PATH';
 
-import type { ArticleBlock } from 'app/state/api/blog';
+import type { ArticleBlock } from 'app/state/articles';
 
 const ABSOLUTE_URL = /^(?:https?:)?\/\//i;
 const DATA_URL = /^(?:data|blob):/i;

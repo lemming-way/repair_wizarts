@@ -1,6 +1,6 @@
 import SERVER_PATH from 'config/SERVER_PATH';
 
-import { BlogComment } from 'app/state/api/blog';
+import { BlogComment } from 'app/state/articles';
 
 export type BlogCommentNode = BlogComment & {
   children: BlogCommentNode[];

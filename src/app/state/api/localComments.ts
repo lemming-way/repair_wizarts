@@ -5,7 +5,7 @@
  * чтобы интерфейс оставался рабочим. Правила те же, что на бэкенде:
  * менять можно только свой последний комментарий в своей группе.
  */
-import type { BlogAuthor, BlogComment } from './blog';
+import type { BlogAuthor, BlogComment } from '../articles';
 
 type StoredComment = {
   id: number;

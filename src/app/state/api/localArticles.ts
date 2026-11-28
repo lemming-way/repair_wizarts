@@ -5,7 +5,7 @@
  * Используется, пока статьи не импортированы в БД бэкенда (или при
  * REACT_APP_BLOG_SOURCE=local). Формат данных — Article Format 1.3.
  */
-import type { BlogArticle } from './blog';
+import type { BlogArticle } from '../articles';
 
 export type ArticleBlock = {
   type: string;

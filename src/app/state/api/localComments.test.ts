@@ -1,4 +1,4 @@
-import type { BlogAuthor } from './blog';
+import type { BlogAuthor } from '../articles';
 import {
   addLocalBlogPost,
   deleteLocalBlogPost,

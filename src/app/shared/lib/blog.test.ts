@@ -1,4 +1,4 @@
-import { BlogComment } from 'app/state/api/blog';
+import { BlogComment } from 'app/state/articles';
 import {
   buildCommentTree,
   countUnicodeChars,
