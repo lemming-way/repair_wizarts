@@ -5,15 +5,15 @@ import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import 'swiper/css/navigation';
 
-import { useBlogArticles } from '../../hooks/useBlog';
-import { useLanguage } from '../../state/language';
-import BlogArticleCard from '../Article/BlogArticleCard';
+import { useArticles } from 'app/state/articles';
+import { useLanguage } from 'app/state/language';
+import ArticleCard from 'app/features/articles/components/ArticleCard';
 import styles from '../../styles/home/HomeSections.module.scss';
 import '../../styles/legacy/swiper.css';
 
 function Articles() {
   const text = useLanguage();
-  const { data: articles = [], isLoading, isError } = useBlogArticles();
+  const { data: articles = [], isLoading, isError } = useArticles();
 
   if (isLoading || isError || articles.length === 0) return null;
 
@@ -37,7 +37,7 @@ function Articles() {
           >
             {articles.slice(0, 8).map((article) => (
               <SwiperSlide className="swiper-slier" key={article.id}>
-                <BlogArticleCard article={article} />
+                <ArticleCard article={article} />
               </SwiperSlide>
             ))}
           </Swiper>
