@@ -13,8 +13,6 @@ const listLinks = [
   '/contractor/settings',
   '/contractor/settings/profile',
   '/contractor/settings/services',
-  '/contractor/settings/finance',
-  '/contractor/settings/balance',
 ];
 
 function ContractorSettingsNavigator() {

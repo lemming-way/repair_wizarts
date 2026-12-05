@@ -27,7 +27,7 @@ interface OrderChatControlProps {
   onRequestCancelOrder: (order: Order) => void;
   onRevokeCancelOrder: (order: Order) => void;
   onAcceptOffer: (orderId: number, contractorId: number) => void;
-  onAcceptInvoice: (orderId: number) => void;
+  onAcceptInvoice: (order: Order) => void;
   onRejectInvoice: (orderId: number, reason: string) => void;
   onStartWork: (orderId: number) => void;
   onCompleteWork: (orderId: number) => void;
@@ -96,7 +96,7 @@ export function OrderChatControl({
   };
 
   const handleAcceptInvoice = () => {
-    onAcceptInvoice(order.id);
+    onAcceptInvoice(order);
   };
 
   const handleRejectInvoice = () => {

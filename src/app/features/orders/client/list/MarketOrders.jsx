@@ -78,6 +78,7 @@ function MarketOrders() {
                   address={v.address}
                   desiredPrice={v.desiredPrice}
                   agreedPrice={v.agreedPrice}
+                  paymentFlow={v.paymentFlow}
                   description={v.description}
                   status={v.status}
                   createdAt={v.createdAt}

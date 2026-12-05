@@ -4,22 +4,28 @@ import { Swiper, SwiperSlide } from 'swiper/react';
 import { useNavigate } from 'react-router-dom';
 
 import { AnyImage, getKeyFor } from 'app/shared/ui';
+import { QuickTopup } from 'app/features/user/payments/QuickTopup';
 import { useLanguage } from 'app/state/language';
+import { useCommission } from 'app/state/site-data';
 import { useAcceptInvoice, useRejectInvoice, useAvailableOrders } from 'app/state/order';
 import { useUser, useUsersByIds } from 'app/state/user';
 import 'app/styles/legacy/applications.css';
 import style from './DirectOrders/DirectOrders.module.css';
 
 function DirectOrders() {
+  const navigate = useNavigate();
   const text = useLanguage();
   const { user } = useUser();
-  const navigate = useNavigate();
+  const { commission } = useCommission();
 
   const { orders, isLoading: isLoadingOrders } = useAvailableOrders(false, true);
 
   const clientIds = [...new Set(orders.map(order => order.clientId))];
   const { users: clients, isLoading: isLoadingClients } = useUsersByIds(clientIds);
   const clientsMap = new Map(clients.map(client => [client.id, client]));
+
+  const [visibleTopup, setVisibleTopup] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState(null);
 
   const { acceptInvoice } = useAcceptInvoice();
   const { rejectInvoice } = useRejectInvoice();
@@ -29,7 +35,19 @@ function DirectOrders() {
     document.title = text('Applications');
   }, [text]);
 
-  const handleAcceptOrder = async (orderId) => {
+  const doAcceptInvoice = async (order) => {
+    setVisibleTopup(false);
+    if (!order) return;
+    try {
+      await acceptInvoice(order.id);
+      navigate(`/order/${order.id}/chat/${user.id}`);
+    } catch (error) {
+      console.error('Error accepting order:', error);
+      // todo: Отобразить ошибку пользователю
+    }
+  };
+
+  const handleAcceptOrder = (orderId) => {
     const order = orders.find(o => o.id === orderId);
     const client = clientsMap.get(order?.clientId);
     if (!user.id || !order || !client) {
@@ -43,14 +61,14 @@ function DirectOrders() {
       return;
     }
 
-    try {
-      await acceptInvoice(orderId);
-      navigate(`/order/${order.id}/chat/${user.id}`);
-    } catch (error) {
-      console.error('Error accepting order:', error);
-      // todo: Отобразить ошибку пользователю
+    if (order.paymentFlow === 'platform') {
+      doAcceptInvoice(order);
     }
-  };
+    else {
+      setSelectedOrder(order);
+      setVisibleTopup(true);
+    }
+  }
 
   const handleDeclineOrder = async (orderId) => {
     try {
@@ -67,6 +85,14 @@ function DirectOrders() {
 
   return (
     <section className={style.page}>
+      {visibleTopup &&
+        <QuickTopup
+          price={Math.round((selectedOrder?.desiredPrice ?? 0) * commission.deal) / 100}
+          onSuccess={() => doAcceptInvoice(selectedOrder)}
+          onCancel={() => setVisibleTopup(false)}
+        />
+      }
+
       <div className="mini-text">
         <h1>{text('Applications')}</h1>
       </div>

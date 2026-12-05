@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import style from '../../../OrderModals.module.css';
+import { QuickTopup } from 'app/features/user/payments/QuickTopup';
 import { useLanguage } from 'app/state/language';
+import { useCommission } from 'app/state/site-data';
 import { useCreateOffer, useUpdateOffer } from 'app/state/order';
 import { useUser, UserRole, TimeUnit } from 'app/state/user';
 
@@ -20,15 +22,17 @@ function getReadyInSelectValue(readyIn) {
   return 'ready'; // По умолчанию или для несовпадающих значений
 }
 
-export default function ModalEditOffer({ orderId, offer, onSuccess, onCancel }) {
+export default function ModalEditOffer({ orderId, paymentFlow, offer, onSuccess, onCancel }) {
   const text = useLanguage();
   const { user } = useUser();
+  const { commission } = useCommission();
 
   const isEditing = !!offer;
   const { createOffer, isPending: isCreating } = useCreateOffer();
   const { updateOffer, isPending: isUpdating } = useUpdateOffer();
   const isPending = isCreating || isUpdating;
 
+  const [visibleTopup, setVisibleTopup] = useState(false);
   const [error, setError] = useState('');
   const [comment, setComment] = useState(offer?.comment || '');
   const [price, setPrice] = useState(offer?.price ? String(offer.price) : '');
@@ -41,27 +45,11 @@ export default function ModalEditOffer({ orderId, offer, onSuccess, onCancel }) 
     setError('');
   }, [offer]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
+  const parsedPrice = Number(price);
 
+  const handleCreateOffer = async () => {
+    setVisibleTopup(false);
     try {
-      if (!comment || !price || !readyInValue) {
-        setError(text('Please fill in all mandatory fields.'));
-        return;
-      }
-
-      if (user.role !== UserRole.Contractor) {
-        setError(text('Only contractors can make offers.'));
-        return;
-      }
-      
-      const parsedPrice = Number(price);
-      if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-        setError(text('Please enter a valid price.'));
-        return;
-      }
-
       let value = Number(readyInValue);
       let unit = TimeUnit.HOURS; // По умолчанию часы
 
@@ -96,98 +84,131 @@ export default function ModalEditOffer({ orderId, offer, onSuccess, onCancel }) 
       setError(text(err.message || (isEditing ? 'Failed to update offer. Please try again.' : 'Error sending offer')));
     }
   };
+console.log(paymentFlow)
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setError('');
+
+    if (!comment || !parsedPrice || !readyInValue) {
+      setError(text('Please fill in all mandatory fields.'));
+      return;
+    }
+
+    if (user.role !== UserRole.Contractor) {
+      setError(text('Only contractors can make offers.'));
+      return;
+    }
+
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      setError(text('Please enter a valid price.'));
+      return;
+    }
+
+    if (paymentFlow === 'platform') {
+      handleCreateOffer();
+    }
+    else {
+      setVisibleTopup(true);
+    }
+  }
 
   return (
-    <>
-      <div className={style.wrap}>
-        <div className={`${style.block} ${style.modal_edit_offer__block}`}>
-          <button
-            type="button"
-            className={style.close}
-            onClick={() => onCancel?.()}
-            aria-label={text('Close')}
-          >
-            <img src="/img/close.svg" alt="" />
-          </button>
+    <div className={style.wrap}>
+      {visibleTopup &&
+        <QuickTopup
+          price={Math.round(parsedPrice * commission.deal) / 100 - Math.round((offer?.price ?? 0) * commission.deal) / 100}
+          onSuccess={handleCreateOffer}
+          onCancel={() => setVisibleTopup(false)}
+        />
+      }
 
-          <h1 className={style.modal_heading_centered}>
-            {text(isEditing ? 'Editing offer' : 'Offer a service')}
-          </h1>
+      <div className={`${style.block} ${style.modal_edit_offer__block}`}>
+        <button
+          type="button"
+          className={style.close}
+          onClick={() => onCancel?.()}
+          aria-label={text('Close')}
+        >
+          <img src="/img/close.svg" alt="" />
+        </button>
 
-          {error && <p className={style.error}>{error}</p>}
+        <h1 className={style.modal_heading_centered}>
+          {text(isEditing ? 'Editing offer' : 'Offer a service')}
+        </h1>
 
-          <form
-            className={style.modal_edit_offer__comment_wrap}
-            onSubmit={handleSubmit}
-          >
-            <div className={style.modal_edit_offer__comment_block}>
-              <div className={style.modal_edit_offer__icon_chat}>
-                <img src="/img/chat.png" alt="" />
-              </div>
-              {/* <div className={style.error}>
-              Пожалуйста пополните баланс на 100 рублей
-            </div> */}
+        {error && <p className={style.error}>{error}</p>}
 
-              <textarea
-                className={style.modal_edit_offer__comment_input}
-                rows={4}
-                placeholder={text("Write how you will fix the client's device..")}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                disabled={isPending}
-              />
+        <form
+          className={style.modal_edit_offer__comment_wrap}
+          onSubmit={handleSubmit}
+        >
+          <div className={style.modal_edit_offer__comment_block}>
+            <div className={style.modal_edit_offer__icon_chat}>
+              <img src="/img/chat.png" alt="" />
+            </div>
+            {/* <div className={style.error}>
+            Пожалуйста пополните баланс на 100 рублей
+          </div> */}
 
-              <div className={style.modal_edit_offer__last_row}>
-                <img className={style.modal_edit_offer__dollar_img} src="/img/baks.png" alt="" />
-                <div className={style.modal_edit_offer__price_block}>
-                  <label className={style.modal_edit_offer__label_price} htmlFor="price">
-                    {text('Cost')}
-                  </label>
-                  <input
-                    className={style.modal_edit_offer__input_price}
-                    placeholder={text('specify the cost')}
-                    type="text"
-                    id="price"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    min="0"
-                    disabled={isPending}
-                  />
-                  <img className={style.modal_edit_offer__price_block_ruble_img} src="/img/simvol_rubl.png" alt="" />
-                </div>
+            <textarea
+              className={style.modal_edit_offer__comment_input}
+              rows={4}
+              placeholder={text("Write how you will fix the client's device..")}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              disabled={isPending}
+            />
 
-                <div className={style.modal_edit_offer__timer_block}>
-                  <img src="/img/timer.png" alt="" />
-                  <select
-                    className={style.modal_edit_offer__select_timer}
-                    value={readyInValue}
-                    onChange={(e) => setReadyInValue(e.target.value)}
-                    disabled={isPending}
-                  >
-                    <option value="">{text('Select')}</option>
-                    <option value="ready">{text('Ready to go')}</option>
-                    <option value="1">1 {text('hour')}</option>
-                    <option value="2">2 {text('hours')}</option>
-                    <option value="3">3 {text('hours')}</option>
-                    <option value="4">4 {text('hours')}</option>
-                    <option value="6">6 {text('hours')}</option>
-                    <option value="8">8 {text('hours')}</option>
-                    <option value="24">24 {text('hours')}</option>
-                    <option value="72">3 {text('days')}</option>
-                    <option value="168">7 {text('days')}</option>
-                  </select>
-                </div>
+            <div className={style.modal_edit_offer__last_row}>
+              <img className={style.modal_edit_offer__dollar_img} src="/img/baks.png" alt="" />
+              <div className={style.modal_edit_offer__price_block}>
+                <label className={style.modal_edit_offer__label_price} htmlFor="price">
+                  {text('Cost')}
+                </label>
+                <input
+                  className={style.modal_edit_offer__input_price}
+                  placeholder={text('specify the cost')}
+                  type="text"
+                  id="price"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  min="0"
+                  disabled={isPending}
+                />
+                <img className={style.modal_edit_offer__price_block_ruble_img} src="/img/simvol_rubl.png" alt="" />
               </div>
 
-              <div className={style.modal_edit_offer__flex_row}>
-                <button type="submit" className={style.modal_edit_offer__button_go} disabled={isPending}>
-                  {isPending ? text('Saving...') : text(isEditing ? 'Save' : 'Continue')}
-                </button>
+              <div className={style.modal_edit_offer__timer_block}>
+                <img src="/img/timer.png" alt="" />
+                <select
+                  className={style.modal_edit_offer__select_timer}
+                  value={readyInValue}
+                  onChange={(e) => setReadyInValue(e.target.value)}
+                  disabled={isPending}
+                >
+                  <option value="">{text('Select')}</option>
+                  <option value="ready">{text('Ready to go')}</option>
+                  <option value="1">1 {text('hour')}</option>
+                  <option value="2">2 {text('hours')}</option>
+                  <option value="3">3 {text('hours')}</option>
+                  <option value="4">4 {text('hours')}</option>
+                  <option value="6">6 {text('hours')}</option>
+                  <option value="8">8 {text('hours')}</option>
+                  <option value="24">24 {text('hours')}</option>
+                  <option value="72">3 {text('days')}</option>
+                  <option value="168">7 {text('days')}</option>
+                </select>
               </div>
             </div>
-          </form>
-        </div>
+
+            <div className={style.modal_edit_offer__flex_row}>
+              <button type="submit" className={style.modal_edit_offer__button_go} disabled={isPending}>
+                {isPending ? text('Saving...') : text(isEditing ? 'Save' : 'Continue')}
+              </button>
+            </div>
+          </div>
+        </form>
       </div>
-    </>
+    </div>
   );
 }

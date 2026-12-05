@@ -5,6 +5,7 @@ import Popup from 'reactjs-popup';
 
 import { formatDate } from 'app/shared/lib/formatDate';
 import { AnyImage, getKeyFor } from 'app/shared/ui';
+import { QuickTopup } from 'app/features/user/payments/QuickTopup';
 import { OrderStatus, orderStatusString, useUpdateOrder, useCancelOrder } from 'app/state/order';
 import { useLanguage } from 'app/state/language';
 import style from './MarketOrder/MarketOrder.module.css';
@@ -15,6 +16,7 @@ const MarketOrder = (props) => {
     contractorId,
     address,
     desiredPrice,
+    paymentFlow,
     description,
     contractorsCount,
     status,
@@ -29,6 +31,7 @@ const MarketOrder = (props) => {
   const { cancelOrder } = useCancelOrder();
 
   const [photos, setPhotos] = useState(attachments);
+  const [visibleTopup, setVisibleTopup] = useState(false);
 
   useEffect(() => {
     setPhotos(attachments);
@@ -71,16 +74,26 @@ const MarketOrder = (props) => {
     status === OrderStatus.APPOINTED;
   const hasChat = !!contractorId;
 
-  const onSubmit = async (e) => {
-    e.preventDefault();
+  const doUpdateOrder = () => {
+    setVisibleTopup(false);
 
-    await updateOrder({
+    updateOrder({
       orderId: id,
       desiredPrice: Number(price),
       address: newAddress,
       description: message,
       attachments: photos,
     });
+  }
+
+  const onSubmit = (e) => {
+    e.preventDefault();
+    if (paymentFlow === 'direct') {
+      doUpdateOrder();
+    }
+    else {
+      setVisibleTopup(true);
+    }
   };
 
   const handleCancelOrder = async (closeModal) => {
@@ -95,7 +108,11 @@ const MarketOrder = (props) => {
     'dubl-but-green': status === OrderStatus.FINISHED,
   });
 
-  return (
+  return <>
+    {visibleTopup &&
+      <QuickTopup price={price-desiredPrice} onSuccess={doUpdateOrder} onCancel={() => setVisibleTopup(false)} />
+    }
+
     <div className={`archive-hee ${style.card_modile} ${style.orderCard}`}>
       <div className={`nav_applications-3 ${style.orderGrid}`}>
         <div className={`nav_applications-text ${style.card_modile__heading}`}>
@@ -311,7 +328,7 @@ const MarketOrder = (props) => {
         </div>
       </div>
     </div>
-  );
+  </>;
 };
 
 export default MarketOrder;

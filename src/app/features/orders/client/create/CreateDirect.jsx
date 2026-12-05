@@ -12,13 +12,16 @@ import { useGlobalState } from 'app/state/global';
 import { useUser } from 'app/state/user';
 import { useProducts } from 'app/state/site-data';
 import { useContractors, useCreateOrder } from 'app/state/order';
+import { useYooKassaWidget } from 'app/state/payment';
 
-import PaymentBlock from './CreateDirect/PaymentBlock';
+import PaymentBlock from './PaymentBlock';
 import ConfirmationBlock from './CreateDirect/ConfirmationBlock';
 import ContractorInfoModals from './CreateDirect/ContractorInfoModals';
 import ServiceMainContent from './CreateDirect/ServiceMainContent';
 
 function CreateDirect() {
+  useYooKassaWidget();
+
   const text = useLanguage();
   const currentCity = useGlobalState('currentCity');
   const [selectedContractorServices, setSelectedContractorServices] = useState([]);
@@ -39,7 +42,6 @@ function CreateDirect() {
 
   const [formError, setFormError] = useState('');
   const [visibleBlockPayment, setVisibleBlockPayment] = useState(false);
-  const [selectedIdx, setSelectedIdx] = useState(0);
 
   const [selectedContractor, setSelectedContractor] = useState({});
   const [showOrderForm, setShowOrderForm] = useState(false);
@@ -76,7 +78,7 @@ function CreateDirect() {
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
 
-  const onSubmit = async (e) => {
+  const onSubmit = (e) => {
     e.preventDefault();
     setFormError('');
 
@@ -92,6 +94,27 @@ function CreateDirect() {
 
     // Фильтруем игнорируемые услуги и формируем список для отправки
     const servicesToOrder = selectedContractorServices
+      .filter(serviceName => !ignoreContractorServices.includes(serviceName));
+
+    if (servicesToOrder.length === 0) {
+      setFormError(text('Please select at least one service.'));
+      return;
+    }
+
+    // todo: Добавить загрузку изображений в форму
+    //~ attachments?: File[];
+
+    setShowOrderForm(false);
+    setVisibleBlockPayment(true);
+  };
+  
+  const backToForm = () => {
+    setShowOrderForm(true);
+    setVisibleBlockPayment(false);
+  };
+
+  const onPaymentSelected = async (paymentFlow) => {
+    const servicesToOrder = selectedContractorServices
       .filter(serviceName => !ignoreContractorServices.includes(serviceName))
       .map(serviceName => ({
         service: serviceName,
@@ -100,6 +123,7 @@ function CreateDirect() {
 
     if (servicesToOrder.length === 0) {
       setFormError(text('Please select at least one service.'));
+      backToForm();
       return;
     }
 
@@ -109,27 +133,25 @@ function CreateDirect() {
       productId,
       description,
       price: getSumPrice(),
+      paymentFlow,
       contractorId: selectedContractor.id,
       services: servicesToOrder,
     };
-    // todo: Добавить загрузку изображений в форму
-    //~ attachments?: File[];
 
     try {
-      console.log('Создание заказа...');
       const newOrderId = await createOrder(orderData);
 
       if (!newOrderId) {
         throw new Error('Failed to retrieve the created order ID.');
       }
-      console.log(`Заказ успешно создан. ID: ${newOrderId}`);
 
       setCreatedOrderId(newOrderId);
       setShowOrderForm(false);
-      setVisibleBlockPayment(true);
+      setVisibleBlockPayment(false);
+      setVisibleConfirm(true);
     } catch (err) {
-      console.error('Произошла ошибка в процессе создания заказа:', err);
       setFormError(err.message || 'An unknown error occurred.');
+      backToForm();
     }
   };
 
@@ -137,7 +159,7 @@ function CreateDirect() {
     document.title = currentProductDetails.name;
   }, [currentProductDetails.name]);
 
-  function getSumPrice() {
+  const getSumPrice = () => {
     let sum = 0;
     selectedContractorServices.forEach(serviceName => {
       if (!ignoreContractorServices.includes(serviceName)) {
@@ -145,16 +167,16 @@ function CreateDirect() {
       }
     });
     return sum;
-  }
+  };
 
-  function addRemoveIgnoreService(serviceName) {
+  const addRemoveIgnoreService = (serviceName) => {
     const list =
       ignoreContractorServices.includes(serviceName) ?
         ignoreContractorServices.filter((name) => name !== serviceName)
       :
         [...ignoreContractorServices, serviceName];
     setIgnoreContractorServices(list);
-  }
+  };
 
   //~ const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -167,7 +189,7 @@ function CreateDirect() {
     //~ setIsModalOpen(false);
   //~ };
 
-  function addRemoveService(serviceName) {
+  const addRemoveService = (serviceName) => {
     if (ignoreContractorServices.includes(serviceName)) {
       setIgnoreContractorServices(ignoreContractorServices.filter((name) => name !== serviceName));
     }
@@ -178,7 +200,7 @@ function CreateDirect() {
       :
         [...selectedContractorServices, serviceName];
     setSelectedContractorServices(list);
-  }
+  };
 
   // Динамически генерируем цены на основе услуг выбранного мастера
   const prices = useMemo(() => {
@@ -200,10 +222,9 @@ function CreateDirect() {
     {/* блок с оплатой */}
     <PaymentBlock
       visibleBlockPayment={visibleBlockPayment}
-      setVisibleBlockPayment={setVisibleBlockPayment}
-      selectedIdx={selectedIdx}
-      setSelectedIdx={setSelectedIdx}
-      setVisibleConfirm={setVisibleConfirm}
+      orderPrice={getSumPrice()}
+      onConfirm={onPaymentSelected}
+      onCancel={backToForm}
     />
 
     {/* Вы подтвердили производителя работ */}

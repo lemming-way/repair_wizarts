@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 
 import { useLanguage } from 'app/state/language';
+import { useCommission } from 'app/state/site-data';
 import {
   Order,
   useOrdersByIds,
@@ -18,6 +19,7 @@ import {
 } from 'app/state/order';
 import { UserRole, useUser, useUsersByIds, useUpdateUser } from 'app/state/user';
 import { MessageFormat, useChatsByIds, useSetChatRead, useSetChatOpen, useSendMessage, useUpdateMessage, useDeleteMessage } from 'app/state/chat';
+import { QuickTopup } from 'app/features/user/payments/QuickTopup';
 import { ChatList } from './ChatList';
 import { OrderChatControl } from './OrderChatControl';
 import { MessageFeed } from './MessageFeed';
@@ -31,6 +33,7 @@ export function ChatLayout() {
   const navigate = useNavigate();
   const text = useLanguage();
   const { user } = useUser();
+  const { commission } = useCommission();
 
   const { orderId, contractorId } = (params => {
     const orderNum = Number(params.orderId ?? 0);
@@ -56,6 +59,7 @@ export function ChatLayout() {
   const { chats: [currentChat] } = useChatsByIds(chatList);
 
   // Состояния для модальных окон
+  const [visibleTopup, setVisibleTopup] = useState(false);
   const [isVisibleDisputeModal, setIsVisibleDisputeModal] = useState(false);
   const [disputeOrderId, setDisputeOrderId] = useState<number | null>(null);
   const [isBlockUserVisible, setIsBlockUserVisible] = useState(false);
@@ -163,18 +167,15 @@ export function ChatLayout() {
 
   const handleAcceptOffer = useCallback(async (orderId: number, contractorId: number) => {
     try {
-      // Stub for payment selection
-      // Here you would typically proceed to payment or confirmation
-      // For now, we just show the confirmation modal
-      //~ setVisibleBlockPayment(false); // Close payment selection if it was open
       await acceptOffer({ orderId, contractorId });
     } catch (error: any) {
       console.error('Failed to accept offer:', error);
       alert(error.message); // todo: сделать нормальное сообщение об ошибке
     }
   }, [acceptOffer]);
-
-  const handleAcceptInvoice = useCallback(async (orderId: number) => {
+    
+  const doAcceptInvoice = useCallback(async (orderId: number) => {
+    setVisibleTopup(false);
     try {
       await acceptInvoice(orderId);
     } catch (error: any) {
@@ -182,6 +183,15 @@ export function ChatLayout() {
       alert(error.message); // todo: сделать нормальное сообщение об ошибке
     }
   }, [acceptInvoice]);
+
+  const handleAcceptInvoice = useCallback((order: Order) => {
+    if (order.paymentFlow === 'platform') {
+      doAcceptInvoice(order.id);
+    }
+    else {
+      setVisibleTopup(true);
+    }
+  }, [doAcceptInvoice]);
 
   const handleRejectInvoice = useCallback(async (orderId: number, reason: string) => {
     try {
@@ -425,6 +435,13 @@ export function ChatLayout() {
             </div>
           ) : currentOrder ? (
             <>
+              {visibleTopup &&
+                <QuickTopup
+                  price={Math.round(currentOrder.desiredPrice * commission.deal) / 100}
+                  onSuccess={() => doAcceptInvoice(currentOrder.id)}
+                  onCancel={() => setVisibleTopup(false)} />
+              }    
+
               <OrderChatControl
                 order={currentOrder}
                 chatContractorId={contractorId}

@@ -20,6 +20,7 @@ import { objectMapper } from 'app/shared/lib/objectMapper';
 import * as OrderAPI from './api/order';
 import { authorizedUserId } from './auth';
 import { createBatchLoader } from './batch-query';
+import { invalidateBalance } from './payment';
 import type { UserProfile } from './user';
 import { UserRole, TimeUnit, useUser, useUsersByIds, getUserById } from './user';
 
@@ -28,6 +29,7 @@ import { UserRole, TimeUnit, useUser, useUsersByIds, getUserById } from './user'
 export type Order = {
   id: number;
   type: OrderType;
+  paymentFlow: PaymentFlow;
   clientId: number;
   contractorId?: number;
   city: number;
@@ -56,6 +58,14 @@ export const OrderType = {
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export type OrderType = typeof OrderType[keyof typeof OrderType];
+
+export const PaymentFlow = {
+  Direct: 'direct',
+  Platform: 'platform'
+} as const;
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export type PaymentFlow = typeof PaymentFlow[keyof typeof PaymentFlow];
 
 export type OrderServiceDetails = {
   service: string;
@@ -180,7 +190,7 @@ function parseOrders(rawData: OrderAPI.OrderRecord[]): Order[] {
       data.order_status === OrderAPI.OrderStatus.Completed ? (
         data.contractor_canceled ? OrderStatus.CANCELED : OrderStatus.CLOSED
       ) :
-      data.order_status === OrderAPI.OrderStatus.Dispute ? OrderStatus.DISPUTE :
+      data.order_status === OrderAPI.OrderStatus.Pending ? OrderStatus.DISPUTE :
       data.order_status === OrderAPI.OrderStatus.Assigned ? (
         data.contractor_canceled ? OrderStatus.CANCELED :
         data.contractor_status === OrderAPI.ContractorStatus.Waiting ? OrderStatus.IN_PROGRESS :
@@ -233,10 +243,11 @@ function parseOrders(rawData: OrderAPI.OrderRecord[]): Order[] {
     const order: Order = {
       id: Number(data.id),
       type: Number(data.is_direct) === 1 ? OrderType.Direct : OrderType.Market,
+      paymentFlow: Number(data.payment_way) === OrderAPI.PaymentWay.Card ? 'platform' : 'direct',
       clientId: Number(data.client),
       city: Number(data.city ?? 0),
       address: String(data.address ?? ''),
-      productId: Number(data.productId ?? 0),
+      productId: Number(data.product_id ?? 0),
       productName: String(data.product ?? ''),
       description: String(data.description ?? ''),
       desiredPrice: Number(data.desired_price ?? 0),
@@ -430,6 +441,8 @@ export type OrderCreationData = {
   attachments?: File[];
   /** Предложенная стоимость работ */
   price?: number;
+  /** Способ оплаты */
+  paymentFlow: PaymentFlow;
 }
 
 export type OrderUpdateData = {
@@ -464,7 +477,8 @@ async function createOrder(
     services,
     description,
     attachments,
-    price
+    price,
+    paymentFlow
   }: OrderCreationData
 ): Promise<number | null> {
   const orderOptions: OrderAPI.OrderCreationParams = {
@@ -472,7 +486,8 @@ async function createOrder(
     address,
     productId,
     description,
-    price: price!
+    price: price!,
+    paymentFlow
   };
 
   if (contractorId) {
@@ -538,6 +553,7 @@ export function useCreateOrder() {
       for (const { queryKey } of filteredQueries) {
           client.invalidateQueries({ queryKey });
       }
+      if (orderData.paymentFlow === 'platform') invalidateBalance(user.id, client);
 
       return ret;
     }
@@ -633,6 +649,7 @@ export function useUpdateOrder() {
 
       await updateOrder(payload);
       client.invalidateQueries({ queryKey: [ 'user', user.id, 'order', orderId ] });
+      if (order.paymentFlow === 'platform') invalidateBalance(user.id, client);
       return;
     }
   });
@@ -669,6 +686,7 @@ export function useCancelOrder() {
             ((order.status !== OrderStatus.IN_PROGRESS && order.status !== OrderStatus.FINISHED) || order.wantCancel !== 'client')
         )) throw new Error('Invalid order state.');
         await OrderAPI.cancelOrderByContractor(orderId, reason);
+        if (order.paymentFlow === 'direct') invalidateBalance(user.id, client);
       }
       else {
         if (
@@ -680,6 +698,7 @@ export function useCancelOrder() {
           throw new Error('Invalid order state.');
         }
         await OrderAPI.cancelOrderByClient(orderId, reason);
+        if (order.paymentFlow === 'platform') invalidateBalance(user.id, client);
       }
       client.invalidateQueries({ queryKey: [ 'user', user.id, 'order', orderId ] });
 
@@ -813,6 +832,7 @@ export function useCreateOffer() {
 
       await OrderAPI.createOffer(orderId, { price, comment, readyInTime: readyIn.value, readyInUnit: readyIn.unit });
       client.invalidateQueries({ queryKey: [ 'user', user.id, 'order', orderId ] });
+      if (order.paymentFlow === 'direct') invalidateBalance(user.id, client);
 
       return;
     }
@@ -875,6 +895,7 @@ export function useUpdateOffer() {
 
       await updateOffer({ orderId, price, comment, readyIn });
       client.invalidateQueries({ queryKey: [ 'user', user.id, 'order', orderId ] });
+      if (order.paymentFlow === 'direct') invalidateBalance(user.id, client);
 
       return;
     }
@@ -951,6 +972,7 @@ export function useRevokeOffer() {
 
       await OrderAPI.cancelOrderByContractor(orderId, reason);
       client.invalidateQueries({ queryKey: [ 'user', user.id, 'order', orderId ] });
+      if (order.paymentFlow === 'direct') invalidateBalance(user.id, client);
 
       return;
     }
@@ -1031,6 +1053,7 @@ export function useAcceptInvoice() {
 
       await OrderAPI.acceptInvoice(orderId);
       client.invalidateQueries({ queryKey: [ 'user', user.id, 'order', orderId ] });
+      if (order.paymentFlow === 'direct') invalidateBalance(user.id, client);
 
       return;
     }

@@ -49,34 +49,6 @@ export default function ContractorTabs({
         >
           Прайс
         </Link>
-        <Link
-          style={{
-            translate: `${-170 * offsetMenu}px`,
-            padding: '20px 30px 17px 30px',
-          }}
-          className={`${style.link}  ${
-            window.location.pathname === '/contractor/settings/finance'
-              ? 'active2'
-              : null
-          }`}
-          to="/contractor/settings/finance"
-        >
-          Финансы
-        </Link>
-        <Link
-          style={{
-            translate: `${-170 * offsetMenu}px`,
-            padding: '20px 30px 17px 30px',
-          }}
-          className={`${style.link}  ${
-            window.location.pathname === '/contractor/settings/balance'
-              ? 'active2'
-              : null
-          }`}
-          to="/contractor/settings/balance"
-        >
-          Баланс
-        </Link>
       </div>
 
       {/* <Swiper

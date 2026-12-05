@@ -183,7 +183,7 @@ function Offer() {
         </div>
       )}
 
-      {visibleEditOffer && <ModalEditOffer orderId={order.id} onSuccess={onOffer} onCancel={() => setVisibleEditOffer(false)} />}
+      {visibleEditOffer && <ModalEditOffer orderId={order.id} paymentFlow={order.paymentFlow} onSuccess={onOffer} onCancel={() => setVisibleEditOffer(false)} />}
       {visibleModalGo && <ModalOfferGo setVisibleModalGo={setVisibleModalGo} />}
 
       {isImageOpen && modalImage !== null && (

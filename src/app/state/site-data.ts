@@ -5,7 +5,7 @@ import CONFIG from 'config';
 import { objectMapper } from 'app/shared/lib/objectMapper';
 import { useGlobalState } from './global';
 import { createBatchLoader } from './batch-query';
-import { SiteData, getSiteData, getSiteDataVersion, getCategories, getTaxaIdsByParents, getTaxaByIds } from './api/site-data';
+import { getSiteData, getSiteDataVersion, getCategories, getTaxaIdsByParents, getTaxaByIds } from './api/site-data';
 
 const SITE_DATA_LS_KEY = 'site_data';
 const SITE_DATA_QUERY_KEY = 'site_data';
@@ -17,13 +17,29 @@ const SITE_DATA_FILTERED_QUERY_KEY = 'site_data_filtered';
 const EMPTY_OBJECT = Object.freeze({});
 const EMPTY_ARRAY = Object.freeze([]);
 
+type CityDataNative = NonNullable<Awaited<ReturnType<typeof getSiteData>>['data']>['cities'];
+
+type LanguageDataNative = NonNullable<Awaited<ReturnType<typeof getSiteData>>['data']>['langs'];
+
+type SiteData = {
+  version: string;
+  default_lang: number;
+  cities: CityDataNative;
+  langs: LanguageDataNative;
+  fee: {
+    deposit: number;
+    withdraw: number;
+    deal: number;
+  };
+};
+
 async function fetchSiteData({ client }) {
   try {
     const cachedData = JSON.parse(localStorage.getItem(SITE_DATA_LS_KEY)!);  // не проверяем null, потому что внутри try
     if (cachedData.version) {
       const siteVersion = await getSiteDataVersion();
       if (siteVersion === cachedData.version) {
-        return cachedData;
+        return cachedData as SiteData;
       }
     }
   }
@@ -35,20 +51,33 @@ async function fetchSiteData({ client }) {
     0
   );
   if (data && 'object' === typeof data && !Array.isArray(data)) {
-    const partialData = {
+    const siteData = {
       version: data.version || '',
       default_lang: data.default_lang || '',
-      data: {
-        cities: data.data?.cities || {},
-        langs: data.data?.langs || {}
+      cities: data.data?.cities || {},
+      langs: data.data?.langs || {},
+      fee: {
+        deposit: Number(data.data?.site_constants?.commission_deposit?.value ?? 0),
+        withdraw: Number(data.data?.site_constants?.commission_withdraw?.value ?? 0),
+        deal: Number(data.data?.site_constants?.commission_deal?.value ?? 0)
       }
     };
-    localStorage.setItem(SITE_DATA_LS_KEY, JSON.stringify(partialData));
-    return partialData;
+    localStorage.setItem(SITE_DATA_LS_KEY, JSON.stringify(siteData));
+    return siteData as SiteData;
   }
   else {
     localStorage.removeItem(SITE_DATA_LS_KEY);
-    return {};
+    return {
+      version: '',
+      default_lang: 0,
+      cities: {},
+      langs: {},
+      fee: {
+        deposit: 0,
+        withdraw: 0,
+        deal: 0
+      }
+    } as SiteData;
   }
 }
 
@@ -61,10 +90,10 @@ export type CityData = {
 function filterCities(siteData: SiteData, language: string, country: string) {
   if (!siteData) return {};
   const defaultLanguageId = Number(siteData.default_lang || 0);
-  const defaultLanguage = String((defaultLanguageId && siteData.data?.langs?.[defaultLanguageId]?.iso) || 'en');
-  const cities = {};
-  if (siteData.data?.cities && 'object' === typeof siteData.data.cities && !Array.isArray(siteData.data.cities)) {
-    Object.entries(siteData.data.cities).forEach(([ key, city ]) => {
+  const defaultLanguage = String((defaultLanguageId && siteData.langs?.[defaultLanguageId]?.iso) || 'en');
+  const cities: Record<number, CityData> = {};
+  if (siteData.cities && 'object' === typeof siteData.cities && !Array.isArray(siteData.cities)) {
+    Object.entries(siteData.cities).forEach(([ key, city ]) => {
       const cityName = city?.[language] || city?.[defaultLanguage];
       const cityCountry = city?.country;
       const coords = city?.json?.coordinates as any;  // обходим "бюрократию" Typescript
@@ -91,19 +120,23 @@ function useSiteData() {
 }
 
 export function useCities(country: string = 'ru') {
-  const queryClient = useQueryClient();
+  const result = useSiteData();
   const language = useGlobalState('language');
-  const primary = useSiteData();
-  const queryResult = useQuery({
-    queryKey: [ SITE_DATA_FILTERED_QUERY_KEY, 'cities', country, language ],
-    queryFn: async () => {
-      const siteData = queryClient.getQueryData<SiteData>([ SITE_DATA_QUERY_KEY ]);
-      return siteData ? filterCities(siteData, language, country) : {};
-    },
-    enabled: !!primary.data,
-    staleTime: Infinity
-  });
-  return objectMapper(queryResult, { data: null, cities(target) { return (target.data || EMPTY_OBJECT) as Record<number, CityData>; } });
+  const cities = useMemo(() => {
+    return result.data ? filterCities(result.data, language, country) : (EMPTY_OBJECT as Record<number, CityData>);
+  }, [result.data, language, country]);
+  return objectMapper(result, { data: null, cities(target) { return cities; } });
+}
+
+const EMPTY_COMMISSION = {
+  deposit: 0,
+  withdraw: 0,
+  deal: 0
+};
+
+export function useCommission() {
+  const result = useSiteData();
+  return objectMapper(result, { data: null, commission(target) { return result.data?.fee ?? EMPTY_COMMISSION; } });
 }
 
 export type Categories = Record<number, {

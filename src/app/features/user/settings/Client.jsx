@@ -11,7 +11,6 @@ const listLinks = [
   '/client/settings',
   '/client/settings/wallet',
   '/client/settings/finance',
-  '/client/settings/balance',
 ];
 
 function ClientSettingsNavigator() {

@@ -11,8 +11,9 @@ import ToolbarButtons from './header/ToolbarButtons';
 import styles from './header/Toolbar.module.scss';
 import ListItem from './ListItem';
 import './header/header.scss';
-import { useLanguage } from '../state/language';
-import { logout, useUser, UserRole } from '../state/user';
+import { useLanguage } from 'app/state/language';
+import { logout, useUser, UserRole } from 'app/state/user';
+import { useUserBalance } from 'app/state/payment'
 
 // Исправила и буду исправлять порядок импортов во всем проекте . Лучше импортировать в следующем порядке:
 // 1: импорты React
@@ -34,12 +35,10 @@ const Toolbar = () => {
   const queryClient = useQueryClient();
 
   const isContractor = user.role === UserRole.Contractor;
-  const financeLink = isContractor ? '/contractor/wallet' : '/client/settings/wallet';
-  const balanceValue = Number(
-    user.details?.balance ?? user.balance ?? user.contractor?.[0]?.balance ?? 0
-  );
-  const formattedBalance = Number.isFinite(balanceValue)
-    ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(balanceValue)
+  const financeLink = isContractor ? '/contractor/wallet' : '/client/settings/finance';
+  const { balance } = useUserBalance();
+  const formattedBalance = Number.isFinite(balance.available)
+    ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(balance.available)
     : '0';
 
   const [isOpen, setIsOpen] = useState(false);

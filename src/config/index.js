@@ -22,14 +22,22 @@ const CONFIG = {
 
 	API: {
 		url: 'https://ibronevik.ru/taxi/c/tutor/api/v1/',
+		//~ url: 'https://ibronevik.itest24.com/taxi_dev2/c/tutor/api/v1/',
 		userDataStaleTime: 15 * 60000,
 		filesStaleTime: 30 * 60000,
 		ordersListRefetchTime: 2 * 60000,
 		ordersDataRefetchTime: 5 * 60000,
 		chatsDataRefetchTime: 5 * 60000,
 		chatMessagesRefetchTime: 10000,
+		balanceStaleTime: 5 * 60000,
 		// queryDefaultStaleTime,
 		// queryDefaultRetry
+	},
+	
+	YOOKASSA: {
+		checkoutWidgetScript: 'https://yookassa.ru/checkout-widget/v1/checkout-widget.js',
+		payoutWidgetScript: 'https://yookassa.ru/payouts-data/3.1.0/widget.js',
+		agentId: '520367'    // идентификатор шлюза для выплат, не секретное значение
 	},
 
 	YMAPS: {

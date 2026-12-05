@@ -13,7 +13,7 @@ function ConfirmationBlock({ visibleConfirm, setVisibleConfirm, orderId, contrac
   return (
     <div className={style.blockConfirm_wrap}>
       <div
-        className={style.blockPayment}
+        className={style.blockConfirm}
         style={{ padding: '50px 50px 50px 50px' }}
       >
         <div

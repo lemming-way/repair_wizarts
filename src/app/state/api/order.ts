@@ -1,24 +1,39 @@
 import { post } from './request';
 
 /** Статус заказа на бэкенде */
-export const enum OrderStatus {
-  New = 1,
-  Assigned,
-  Canceled,
-  Completed,
-  Dispute,
-  Offering
-};
+export const OrderStatus = {
+  New: 1,
+  Assigned: 2,
+  Canceled: 3,
+  Completed: 4,
+  Pending: 5,
+  Offering: 6
+} as const;
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export type OrderStatus = typeof OrderStatus[keyof typeof OrderStatus];
 
 /** Статус исполнителя на бэкенде */
-export const enum ContractorStatus {
-  Offering = 1,
-  Canceled,
-  Assigned,
-  Waiting,
-  Driving,
-  Finished
-};
+export const ContractorStatus = {
+  Offering: 1,
+  Canceled: 2,
+  Assigned: 3,
+  Waiting: 4,
+  Driving: 5,
+  Finished: 6
+} as const;
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export type ContractorStatus = typeof ContractorStatus[keyof typeof ContractorStatus];
+
+/** Способ оплаты на бэкенде */
+export const PaymentWay = {
+  Cash: 1,
+  Card: 2
+} as const;
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export type PaymentWay = typeof PaymentWay[keyof typeof PaymentWay];
 
 /** Структура данных заказа от бэкенда */
 export type OrderRecord = {
@@ -79,11 +94,11 @@ export type OrderRecord = {
   /** Количество мастеров, связанных с заказом, возвращается для пользователя-мастера */
   offers_count?: number;
   /** Идентификатор способа оплаты */
-  payment_way: number;
+  payment_way: PaymentWay;
   /** Мастер, которому предложен заказ - только для прямых заказов */
   invited_contractor: number | null;
   /** ID заказанной услуги по классификатору */
-  productId: number | null;
+  product_id: number | null;
   /** Наименование заказанной услуги по классификатору */
   product: string | null;
   /** Список заказанных услуг по прайсу мастера - только для прямых заказов */
@@ -127,6 +142,8 @@ export type OrderCreationParams = {
   address: string;
   /** Предложенная цена */
   price: number;
+  /** Способ оплаты */
+  paymentFlow: 'direct' | 'platform';
   /** Мастер, которому предложен заказ - только для прямых заказов */
   contractorId?: number;
   /** Заказанная услуга по классификатору */

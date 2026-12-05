@@ -75,6 +75,7 @@ export default function OrderRow({
         <ModalEditOffer
           offer={currentOffer}
           orderId={order.id}
+          paymentFlow={order.paymentFlow}
           onSuccess={() => {
             setVisibleEditOfferModal(false);
             if (onResponseChanged) {

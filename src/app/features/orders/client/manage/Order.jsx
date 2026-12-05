@@ -10,12 +10,11 @@ import { AnyImage, getKeyFor } from 'app/shared/ui';
 import ModalConfirmContractor from './Order/ModalConfirmContractor';
 import ModalCancelOrder from './Order/ModalCancelOrder';
 import ModalEditOrder from './Order/ModalEditOrder';
-import styles from './Order/Order.module.css';
 import { useLanguage } from 'app/state/language';
 import { UserRole, BusinessModel, useUser, useUsersByIds } from 'app/state/user';
 import { useOrdersByIds, useCancelOrder, useAcceptOffer, OrderStatus, orderStatusString } from 'app/state/order';
 import { useProducts } from 'app/state/site-data';
-import commonStyle from '../create/CreateDirect/CreateDirect.module.scss';
+import styles from './Order/Order.module.css';
 
 function Order() {
   const text = useLanguage();
@@ -53,10 +52,6 @@ function Order() {
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
-  // Payment related state (stubs as per request)
-  const [visibleBlockPayment, setVisibleBlockPayment] = useState(false);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(0); // 0 for site, 1 for cash
-
   const [acceptedContractorId, setAcceptedContractorId] = useState(false);
   const [expandedServices, setExpandedServices] = useState({});
   // Functions for modals
@@ -82,10 +77,6 @@ function Order() {
     try {
       await acceptOffer({ orderId, contractorId });
       setAcceptedContractorId(contractorId);
-      // Stub for payment selection
-      // Here you would typically proceed to payment or confirmation
-      // For now, we just show the confirmation modal
-      setVisibleBlockPayment(false); // Close payment selection if it was open
       setVisibleModalConfirmContractor(true); // Show contractor confirmed modal
     } catch (error) {
       console.error('Failed to accept offer:', error);
@@ -137,75 +128,6 @@ function Order() {
           orderId={currentOrder.id}
           contractorId={acceptedContractorId}
         />
-      )}
-      {/* блок с оплатой */}
-      {visibleBlockPayment && (
-        <div className={commonStyle.blockPayment_wrap}>
-          <div className={commonStyle.blockPayment}>
-            <div
-              className={commonStyle.close}
-              onClick={() => setVisibleBlockPayment(false)}
-            >
-              <img src="/img/close.svg" alt="" />
-            </div>
-
-            <h2>{text('Payment')}</h2>
-            <div className={commonStyle.row}>
-              <div className={commonStyle.block}>
-                <p>{text('Pay through the website')}</p>
-                <div className={commonStyle.radio}>
-                  <input
-                    type="radio"
-                    id="inputSite"
-                    name="radioPayments"
-                    checked={selectedPaymentMethod === 0}
-                    onChange={() => setSelectedPaymentMethod(0)}
-                  />
-                  <label htmlFor="inputSite">
-                    {text('Balance')}: {user.details?.balance || 0 /* todo: загружать баланс отдельно */}р
-                  </label>
-                </div>
-                <p>{text('Standard risk-free deal price')}</p>
-                <p className={commonStyle.mini_text}>
-                  {text('A 9% fee applies when topping up your wallet. The price in the performer response already includes the commission.')}
-                </p>
-              </div>
-
-              <div
-                className={`${commonStyle.block} ${styles.relativeTop35}`}
-              >
-                <div className={commonStyle.radio}>
-                  <input
-                    type="radio"
-                    id="inputCash"
-                    name="radioPayments"
-                    checked={selectedPaymentMethod === 1}
-                    onChange={() => setSelectedPaymentMethod(1)}
-                  />
-                  <label htmlFor="inputCash">{text('Cash payment')}</label>
-                </div>
-                <p className={commonStyle.mini_text}>
-                  {text('Pay the performer directly')} <br />
-                  {text('No guarantees or compensation from Elitegig: you negotiate conditions and payment method directly with the performer.')}
-                </p>
-              </div>
-            </div>
-
-            <div
-              className={commonStyle.button}
-              onClick={() => {
-                // This would trigger the actual accept offer mutation with payment type
-                // For now, it just closes the payment block and shows confirmation
-                // This part is a stub as requested
-                // todo: доделать выбор способа оплаты
-                setVisibleBlockPayment(false);
-                setVisibleModalConfirmContractor(true);
-              }}
-            >
-              {text('Proceed')}
-            </div>
-          </div>
-        </div>
       )}
       {visibleModalCancel && (
         <ModalCancelOrder

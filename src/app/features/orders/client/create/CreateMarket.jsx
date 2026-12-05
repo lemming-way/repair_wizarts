@@ -5,10 +5,14 @@ import { useLanguage } from 'app/state/language';
 import { useGlobalState } from 'app/state/global';
 import { useProducts } from 'app/state/site-data';
 import { useCreateOrder } from 'app/state/order';
+import { useYooKassaWidget } from 'app/state/payment';
+import PaymentBlock from './PaymentBlock';
 import 'app/styles/legacy/added.css';
 import style from './CreateMarket/CreateMarket.module.css';
 
 function CreateMarket() {
+  useYooKassaWidget();
+
   const text = useLanguage();
   const currentCity = useGlobalState('currentCity');
   const fileInputRef = useRef();
@@ -22,6 +26,7 @@ function CreateMarket() {
   const { createOrder } = useCreateOrder();
 
   const { categories, subcategories, specializations, products } = useProducts();
+  const [visibleBlockPayment, setVisibleBlockPayment] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedSubcategory, setSelectedSubcategory] = useState('');
   const [selectedSpecialization, setSelectedSpecialization] = useState('');
@@ -81,7 +86,7 @@ function CreateMarket() {
     );
   };
 
-  const onSubmit = async (e) => {
+  const onSubmit = (e) => {
     e.preventDefault();
     setError('');
 
@@ -89,7 +94,10 @@ function CreateMarket() {
         setError(text('Mandatory parameter is empty.'));
         return;
     }
+    setVisibleBlockPayment(true);
+  };
 
+  const onPaymentSelected = async (paymentFlow) => {
     try {
       await createOrder({
         cityId: currentCity,
@@ -98,6 +106,7 @@ function CreateMarket() {
         description: description,
         attachments: photos,
         price: Number(price),
+        paymentFlow
       });
 
       navigate('/client/requests');
@@ -108,7 +117,9 @@ function CreateMarket() {
           errorMessage = err.message;
       }
       setError(errorMessage);
-      console.error(err);
+    }
+    finally {
+      setVisibleBlockPayment(false);
     }
   };
 
@@ -116,7 +127,14 @@ function CreateMarket() {
     document.title = text('Add device');
   }, [text]);
 
-  return (
+  return <>
+    {/* блок с оплатой */}
+    <PaymentBlock
+      visibleBlockPayment={visibleBlockPayment}
+      orderPrice={price}
+      onConfirm={onPaymentSelected}
+      onCancel={() => setVisibleBlockPayment(false)}
+    />
     <section className={style.page}>
       <form className={style.form} onSubmit={onSubmit}>
         <header className={style.header}>
@@ -176,7 +194,7 @@ function CreateMarket() {
         <div className={style.actions}><button type="button" className={style.backButton} onClick={() => navigate(-1)}>Назад</button><button type="submit" className={style.submitButton}>Разместить заказ</button></div>
       </form>
     </section>
-  );
+  </>;
 }
 
 export default CreateMarket;

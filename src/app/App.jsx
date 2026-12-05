@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 
-import WalletHistoryClient from './components/ChoiceOfReplenishmentMethod/WalletHistoryClient';
 import ClientSettingsNavigator from './features/user/settings/Client';
 
 import RegistrationContractorPage from './features/user/registration/RegistrationContractorPage';
@@ -31,23 +30,18 @@ import MarketOrders from './features/orders/client/list/MarketOrders';
 //~ import TitleService from './components/addDevices/TitleService';
 import DirectOrders from './features/orders/contractor/list/DirectOrders';
 import LoginPage from './features/user/login/LoginPage';
-import WalletConfirm from './components/ChoiceOfReplenishmentMethod/WalletConfirm';
-import Finance from './components/Settings/Finance';
-import Balance from './components/Settings/Balance';
+//~ import WalletConfirm from './components/ChoiceOfReplenishmentMethod/WalletConfirm';
 import Article from './components/Article';
 import { getLocation } from './services/location.service';
 import { useUser, updateUser, UserRole } from './state/user';
-//~ import PersonalRequests from './features/orders/contractor/list/PersonalRequests';
 import Articles from './components/Article/Articles';
-import ChoiceOfReplenishmentMethod from './components/ChoiceOfReplenishmentMethod/ChoiceOfReplenishmentMethod';
-import ChoiceOfReplenishmentMethodClient from './components/ChoiceOfReplenishmentMethod/ChoiceOfReplenishmentMethodClient';
+//~ import ChoiceOfReplenishmentMethod from './components/ChoiceOfReplenishmentMethod/ChoiceOfReplenishmentMethod';
 import Offers from './features/orders/client/list/Offers';
-import WalletHistory from './components/ChoiceOfReplenishmentMethod/WalletHistory';
+//~ import WalletHistory from './components/ChoiceOfReplenishmentMethod/WalletHistory';
 // import AddedDevicesPage from './components/Orders/AddedDevicesPage';
 //~ import FChatKirill from './components/full-chat/fakeChat/Kirill';
 import Chat from './features/chat';
 import Home from './components/Home';
-import FinanceClient from './components/Settings/FinanceClient';
 import ContractorLayout from './layout/ContractorLayout';
 //~ import MyOffer from './components/myoffer';
 import Order from './features/orders/client/manage/Order';
@@ -56,7 +50,7 @@ import RegistrationPickPage from './features/user/registration/RegistrationPickP
 import RegistrationUserPage from './features/user/registration/RegistrationUserPage';
 import ServicesPage from './features/orders/client/create/ServicesPage';
 import CreateDirect from './features/orders/client/create/CreateDirect';
-import BalanceClient from './components/Settings/BalanceClient';
+import Balance from './features/user/payments/Balance';
 import Footer from './layout/Footer';
 import Toolbar from './layout/Header';
 import { useProducts } from './state/site-data';
@@ -187,10 +181,7 @@ function App() {
               {isAuthorized &&
                 <Route path="settings" element={<ClientSettingsNavigator />}>
                   <Route index element={<UserProfile />} />
-                  <Route path="wallet" element={<ChoiceOfReplenishmentMethodClient />} />
-                  <Route path="wallet_history" element={<WalletHistoryClient />} />
-                  <Route path="finance" element={<FinanceClient />} />
-                  <Route path="balance" element={<BalanceClient />} />
+                  <Route path="finance" element={<Balance />} />
                 </Route>
               }
 
@@ -235,15 +226,18 @@ function App() {
               {/* прежний чат, был связана с бэком */}
               {/* <Route path="chat/" element={<FChat baseRoute="/contractor/chat/" showSidebar />} />
                         <Route path="chat/:id" element={<FChat baseRoute="/contractor/chat/" showSidebar />} /> */}
+              <Route path="wallet" element={<Balance />} />
+              {/*
               <Route path="wallet" element={<ChoiceOfReplenishmentMethod />} />
               <Route path="wallet_history" element={<WalletHistory />} />
               <Route path="wallet/:id" element={<WalletConfirm />} />
+              */}
+              
               <Route path="settings" element={<ContractorSettingsNavigator />}>
                 <Route index element={<UserProfile />} />
                 <Route path="profile" element={<ContractorSettings />} />
                 <Route path="services" element={<Services />} />
-                <Route path="finance" element={<Finance />} />
-                <Route path="balance" element={<Balance />} />
+                {/*<Route path="finance" element={<Balance />} />*/}
               </Route>
               <Route path="orders" element={<DirectOrders />} />
               {/*<Route path="orders">
@@ -260,7 +254,6 @@ function App() {
                 <Route index element={<ContractorMarketOrders />} />
                 <Route path="offer/:id" element={<ContractorOffer />} />
                 <Route path="orders" element={<ContractorOffers />} />
-                {/*<Route path="personal" element={<PersonalRequests />} />*/}
                 {/* <Route path=":id" element={<MyOrders />} /> */}
               </Route>
               {/* <Route path="offers/create/:id" element={<OfferAService />} /> */}

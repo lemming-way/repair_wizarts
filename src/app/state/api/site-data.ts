@@ -2,9 +2,7 @@
  * Модуль api для работы со статическими данными сайта
  *
  * @summary
- * **Типы:**
- * CityData, LanguageData, SiteData, CategoryData
- *
+ * 
  * **Получение данных:**
  * getSiteDataVersion, getSiteData, getCategories, getTaxaIdsByParents, getTaxaByIds
  */
@@ -13,37 +11,55 @@ import { get, getRawJSON, postNoAuth } from './request';
 
 type SiteDataVersion = {
   'cache version'?: string;
-}
+};
 
-export type CityData = {
+type CityData = {
   country?: string;
   zone?: string;
-  ru?: string;
-  en?: string;
-  ar?: string;
-  fr?: string;
-  es?: string;
-  json?: Record<string, unknown>
-}
+  ru?: string | null;
+  en?: string | null;
+  ar?: string | null;
+  fr?: string | null;
+  es?: string | null;
+  json?: Record<string, unknown>;
+};
 
-export type LanguageData = {
+type LanguageData = {
   native?: string;
-  ru?: string;
-  en?: string;
-  ar?: string;
-  fr?: string;
-  es?: string;
+  ru?: string | null;
+  en?: string | null;
+  ar?: string | null;
+  fr?: string | null;
+  es?: string | null;
   iso?: string;
+};
+
+type SiteConstantData = {
+  group?: string;
+  ru?: string | null;
+  en?: string | null;
+  ar?: string | null;
+  fr?: string | null;
+  es?: string | null;
+  g9?: string | null;
+  about_ru?: string;
+  about_en?: string;
+  about_ar?: string;
+  about_fr?: string;
+  about_es?: string;
+  about_g9?: string;
+  value?: string;
 }
 
-export type SiteData = {
+type SiteData = {
   version?: string;
   default_lang?: number;
   data?: {
     cities?: Record<string, CityData>;
     langs?: Record<string, LanguageData>;
+    site_constants?: Record<string, SiteConstantData>;
   }
-}
+};
 
 /**
  * Получает версию настроек сайта.
@@ -60,18 +76,26 @@ export async function getSiteDataVersion() {
  */
 export async function getSiteData() {
   const payload = {
-    json_like: { cities: true, langs: true }
+    json_like: {
+      cities: true,
+      langs: true,
+      site_constants: {
+        commission_deposit: true,
+        commission_withdraw: true,
+        commission_deal: true
+      }
+    }
   }
   const result = await get<SiteData>('data', payload);
   return result;
 }
 
-export type CategoryData = {
+type CategoryData = {
   id?: number;
   type?: 'category' | 'subcategory';
   parent?: number;
   name?: string;
-}
+};
 
 type SpecializationsIds = {
   id: number;
