@@ -33,7 +33,7 @@ const CONFIG = {
 		// queryDefaultStaleTime,
 		// queryDefaultRetry
 	},
-	
+
 	YOOKASSA: {
 		checkoutWidgetScript: 'https://yookassa.ru/checkout-widget/v1/checkout-widget.js',
 		payoutWidgetScript: 'https://yookassa.ru/payouts-data/3.1.0/widget.js',

@@ -2,7 +2,7 @@
  * Модуль api для работы со статическими данными сайта
  *
  * @summary
- * 
+ *
  * **Получение данных:**
  * getSiteDataVersion, getSiteData, getCategories, getTaxaIdsByParents, getTaxaByIds
  */

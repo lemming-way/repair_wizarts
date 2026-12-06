@@ -232,7 +232,7 @@ function App() {
               <Route path="wallet_history" element={<WalletHistory />} />
               <Route path="wallet/:id" element={<WalletConfirm />} />
               */}
-              
+
               <Route path="settings" element={<ContractorSettingsNavigator />}>
                 <Route index element={<UserProfile />} />
                 <Route path="profile" element={<ContractorSettings />} />

@@ -173,7 +173,7 @@ export function ChatLayout() {
       alert(error.message); // todo: сделать нормальное сообщение об ошибке
     }
   }, [acceptOffer]);
-    
+
   const doAcceptInvoice = useCallback(async (orderId: number) => {
     setVisibleTopup(false);
     try {
@@ -440,7 +440,7 @@ export function ChatLayout() {
                   price={Math.round(currentOrder.desiredPrice * commission.deal) / 100}
                   onSuccess={() => doAcceptInvoice(currentOrder.id)}
                   onCancel={() => setVisibleTopup(false)} />
-              }    
+              }
 
               <OrderChatControl
                 order={currentOrder}

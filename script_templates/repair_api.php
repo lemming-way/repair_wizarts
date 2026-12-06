@@ -354,8 +354,8 @@ $out = call_user_func(function() {
     $account_id = $result['from'];
     $old_status = $result['id_transaction_status'];
     $old_outer_id = $result['outer_id'];
-    $amount = $result['sum'];
-    $net_amount = $result['total_sum'];
+    $amount = floatval($result['sum']);
+    $net_amount = floatval($result['total_sum']);
     $currency = $result['currency'];
     $commission = $result['commission'];
 
@@ -498,9 +498,9 @@ $out = call_user_func(function() {
           $old_status = $result['id_transaction_status'];
           $new_status = $old_status;
           $account_id = $result['to'];
-          $amount = $result['sum'];
+          $amount = floatval($result['sum']);
           $commission = $result['commission'];
-          $credited = $result['total_sum'];
+          $credited = floatval($result['total_sum']);
 
           if (!$error && strtoupper($result['currency']) !== strtoupper($decoded['amount']['currency'])) $error = 'Currency mismatch';
           if (!$error && $result['id_transaction_type'] !== $transaction_type_deposit) $error = 'Invalid transaction type';
@@ -957,7 +957,9 @@ $out = call_user_func(function() {
           'offers_count', 'contractor_canceled', 'payment_way', 'invited_contractor', 'product_id', 'cancel_requested_by'
         ]
       ];
-      return $query($sql, ['orderIds' => $order_ids, 'user' => $context['u_id']], $options);
+      $result = $query($sql, ['orderIds' => $order_ids, 'user' => $context['u_id']], $options);
+      if (isset($result['services'])) $result['services'] = (object)$result['services'];
+      return $result;
 
     // Создать новый заказ
     case 'createOrder':
@@ -1017,14 +1019,14 @@ $out = call_user_func(function() {
         if (!isset($products[$product_id])) $die(400, 'Contractor does not provide this service.');
         $contractor_services = $products[$product_id];
         $service_names = [];
-        $actual_price = 0;
+        $actual_price = 0.0;
         foreach ($data['services'] as $service) {
           $srv_name = trim(strval($service));
           if (!$srv_name || !empty($service_names[$srv_name])) $die(400, 'Bad services data.');
           foreach ($contractor_services as $service_data) {
             if (!empty($service_data['service']) && $service_data['service'] === $srv_name) {
               $service_names[$srv_name] = true;
-              $srv_price = isset($service_data['price']) ? floatval($service_data['price']) : 0;
+              $srv_price = isset($service_data['price']) ? floatval($service_data['price']) : 0.0;
               $actual_price = round($actual_price + $srv_price, 2);
               continue 2;
             }
@@ -1140,11 +1142,12 @@ $out = call_user_func(function() {
         if (!isset($products[$product_id])) $die(400, 'Contractor does not provide this service.');
         $contractor_services = $products[$product_id];
         $services = [];
-        $actual_price = 0;
+        $actual_price = 0.0;
         foreach (array_keys($service_names) as $srv_name) {
+          $srv_name = strval($srv_name);
           foreach ($contractor_services as $service_data) {
             if (!empty($service_data['service']) && $service_data['service'] === $srv_name) {
-              $srv_price = isset($service_data['price']) ? floatval($service_data['price']) : 0;
+              $srv_price = isset($service_data['price']) ? floatval($service_data['price']) : 0.0;
               $services[] = [
                 'service' => $srv_name,
                 'price' => $srv_price
@@ -1296,13 +1299,13 @@ $out = call_user_func(function() {
         [ 'numeric_fields' => ['sum', 'id_payment_method', 'only_offer'] ]
       );
       if (!$result) $die(400, 'Order not found.');
-      $old_price = $result['sum'];
+      $old_price = floatval($result['sum']);
       $payment_method = $result['id_payment_method'];
       $is_direct = $result['only_offer'] > 0;
 
       $address = isset($data['address']) ? trim(strval($data['address'])) : '';
       $description = isset($data['description']) ? trim(strval($data['description'])) : null;
-      $price = isset($data['price']) ? round(floatval($data['price']), 2) : 0;
+      $price = isset($data['price']) ? round(floatval($data['price']), 2) : 0.0;
 
       if ($payment_method === $payment_method_card && $price !== $old_price && !$is_direct) {
         $result = $query_one(
@@ -1395,7 +1398,7 @@ $out = call_user_func(function() {
       if (
         $order_data['id_payment_method'] === $payment_method_card &&
         $price > 0 &&
-        $price !== $order_data['sum'] &&
+        $price !== floatval($order_data['sum']) &&
         $order_data['only_offer'] === 0
       ) {
         // Повторная проверка после начала транзакции - теоретически что-нибудь могло измениться
@@ -1481,7 +1484,7 @@ $out = call_user_func(function() {
 
       $updates = [];
       if ($address && $address !== $order_data['from']) $updates[] = '`from`=:address';
-      if ($price > 0 && $price !== $order_data['sum'] && $order_data['only_offer'] === 0) {
+      if ($price > 0 && $price !== floatval($order_data['sum']) && $order_data['only_offer'] === 0) {
         $updates[] = '`sum`=:price';
         if ($order_data['id_payment_method'] === $payment_method_card) {
           if ($price > $order_data['sum']) {
@@ -1650,7 +1653,7 @@ $out = call_user_func(function() {
       ) {
         $die(400, 'Invalid order state.');
       }
-      $price = $ostate === 2 ? $result['price_estimate'] : $result['sum'];
+      $price = floatval($ostate === 2 ? $result['price_estimate'] : $result['sum']);
       $commission = $result['fee'];
       $cancel_requested_by = $result['cancel_requested_by'];
       $is_offer = !!$result['is_offer'];
@@ -1740,6 +1743,74 @@ $out = call_user_func(function() {
           );
           if (empty($result['rows'])) $die(500, 'Database error.');
         }
+
+        // Отменяем оставшихся исполнителей, если есть
+        $active_drivers = $query(
+          'SELECT `id_user` FROM `order_driver` ' .
+          'WHERE `id_order`=:order ' .
+            ($contractor ? 'AND `id_user`<>:contractor ' : '') .
+            'AND `id_order_driver_status`<>2 AND `not_deleted`=1 ' .
+          'FOR UPDATE',
+          [ 'order' => $order_id, 'contractor' => $contractor ],
+          [ 'numeric_fields' => ['id_user'] ]
+        );
+        if ($active_drivers) {
+          if ($payment_method === $payment_method_cash) {
+            $result = $query(
+              'UPDATE (' .
+                'SELECT MIN(`a1`.`id_currency_account`) AS `id_currency_account` ' .
+                'FROM `currency_account` `a1` ' .
+                'WHERE `a1`.`id_user` IN(:contractors) AND `a1`.`currency`=:currency ' .
+                'GROUP BY `a1`.`id_user`' .
+              ') `ref` ' .
+              'JOIN `currency_account` `a` ON `a`.`id_currency_account`=`ref`.`id_currency_account` ' .
+              'JOIN `order_driver` `d` ON `d`.`id_user`=`a`.`id_user` AND `d`.`id_order`=:order ' .
+              'SET `a`.`sum`=`a`.`sum`+ROUND(`d`.`sum`,2),`a`.`reserved`=`a`.`reserved`-ROUND(`d`.`sum`,2) ' .
+              'WHERE ROUND(`d`.`sum`,2)>0',
+              [ 'order' => $order_id, 'contractors' => $active_drivers, 'currency' => $currency ]
+            );
+            if (!isset($result['rows'])) $die(500, 'Database error.');  // Здесь rows может быть 0
+
+            $result = $query(
+              'INSERT INTO `transaction`' .
+              '(`to`,`sum`,`currency`,`total_sum`,`json`,`id_transaction_status`,`id_transaction_type`,' .
+                '`create_user`,`create_int_timestamp`) ' .
+              'SELECT MIN(`a`.`id_currency_account`),0,:currency,ROUND(ANY_VALUE(`d`.`sum`),2),:json,:status,:type,:user,UNIX_TIMESTAMP() ' .
+              'FROM `currency_account` `a` ' .
+              'JOIN `order_driver` `d` ON `d`.`id_user`=`a`.`id_user` AND `d`.`id_order`=:order ' .
+              'WHERE `a`.`id_user` IN(:contractors) AND `a`.`currency`=:currency AND ROUND(`d`.`sum`,2)>0 ' .
+              'GROUP BY `a`.`id_user`',
+              [
+                'order' => $order_id, 'contractors' => $active_drivers, 'currency' => $currency, 'json' => ['order' => $order_id],
+                'status' => $transaction_status_completed, 'type' => $transaction_type_refund, 'user' => $context['u_id']
+              ]
+            );
+            if (!isset($result['rows'])) $die(500, 'Database error.');  // Здесь rows может быть 0
+          }
+
+          $result = $query(
+            'INSERT INTO `message`' .
+            '(`sender_owner`,`sender_owner_type`,`recipient_owner`,`recipient_owner_type`,`name`,`value`,' .
+              '`last_edit_datetime`,`create_datetime`,`create_user`,`id_message_type`) ' .
+            'SELECT 4,2,CONCAT(:order,\':\',`c`.`id`),:rtype,\'\',:value,0,NOW(0),:user,:mtype ' .
+            'FROM JSON_TABLE(' .
+              'JSON_ARRAY(:contractors),\'$[*]\' ' .
+              'COLUMNS(`id` INT PATH \'$\')' .
+            ') AS `c`',
+            [
+              'order' => $order_id,
+              'user' => $context['u_id'],
+              'contractors' => $active_drivers,
+              'rtype' => $chat_recipient_type,
+              'mtype' => $message_system,
+              'value' => [
+                'text' => "Пользователь $username отменил заказ.",
+                'eventType' => 'ORDER_CANCEL'
+              ]
+            ]
+          );
+          if (empty($result['rows']) || $result['rows'] !== count($active_drivers)) $die(500, 'Database insert error.');
+        }
       }
 
       if ($contractor) {
@@ -1820,7 +1891,7 @@ $out = call_user_func(function() {
       }
       $payment_method = $result['id_payment_method'];
       $commission = $result['fee'];
-      $price = $ostate === 2 ? $result['price_estimate'] : $result['sum'];
+      $price = floatval($ostate === 2 ? $result['price_estimate'] : $result['sum']);
 
       if ($payment_method === $payment_method_cash && $commission > 0) {
         $account_id = $query_one(
@@ -2172,7 +2243,7 @@ $out = call_user_func(function() {
       if ($result['bl_contractor']) $die(400, 'User is blacklisted.');
       $username = join(' ', array_filter(array_map('trim', [ $result['name'], $result['middle'], $result['family'] ]), 'strlen'));
       $payment_method = $result['id_payment_method'];
-      $price = $result['sum'];
+      $price = floatval($result['sum']);
 
       if ($payment_method === $payment_method_cash) {
         $commission = !empty(taxi::$data['site_constants']['commission_deal']['value']) ? taxi::$data['site_constants']['commission_deal']['value'] : 0;
@@ -2552,7 +2623,7 @@ $out = call_user_func(function() {
       );
       if (!$result) $die(400, 'Offer not found.');
       $payment_method = $result['id_payment_method'];
-      $commission_amount = $old_commission = $result['fee'];
+      $commission_amount = $old_commission = floatval($result['fee']);
 
       if ($payment_method === $payment_method_cash && $price !== null) {
         $commission = !empty(taxi::$data['site_constants']['commission_deal']['value']) ? taxi::$data['site_constants']['commission_deal']['value'] : 0;
@@ -2680,8 +2751,8 @@ $out = call_user_func(function() {
       );
       if (!$result) $die(400, 'Offer not found.');
       $payment_method = $result['id_payment_method'];
-      $client_price = $result['price'];
-      $contractor_price = $result['d_price'];
+      $client_price = floatval($result['price']);
+      $contractor_price = floatval($result['d_price']);
 
       $result = $query_one(
         'SELECT `cl`.`name` `cl_name`,`cl`.`family` `cl_fam`,`cl`.`middle` `cl_mid`,' .
@@ -2971,7 +3042,7 @@ $out = call_user_func(function() {
       );
       if (!$result) $die(400, 'Order not found.');
       $payment_method = $result['id_payment_method'];
-      $price = $result['price_estimate'];
+      $price = floatval($result['price_estimate']);
       $contractor = $result['id_user'];
       $commission_amount = $result['fee'];
 
@@ -2983,13 +3054,36 @@ $out = call_user_func(function() {
           [ 'numeric_fields' => ['id'] ]
         );
         if (!$account_id) $die(400, 'Account not found.');
+
+        // Блокировка нужна, чтобы не создать баланс пользователя дважды
+        $result = $query_one(
+          'SELECT GET_LOCK(:lock,5) `lock`',
+          [ 'lock' => "{$account_lock_name}_{$contractor}" ],
+          [ 'numeric_fields' => ['lock'] ]
+        );
+        if (!$result) $die(500, 'Database lock error.');
         $contractor_account_id = $query_one(
           'SELECT `id_currency_account` AS `id` FROM `currency_account` ' .
           'WHERE `id_user`=:user AND `currency`=:currency ORDER BY `id_currency_account` LIMIT 1 FOR UPDATE',
           [ 'user' => $contractor, 'currency' => $currency ],
           [ 'numeric_fields' => ['id'] ]
         );
-        if (!$contractor_account_id) $die(400, 'Account not found.');
+        if (!$contractor_account_id) {
+          $result = $query(
+            'INSERT INTO `currency_account`(`id_user`,`sum`,`reserved`,`currency`,`json`,`id_currency_account_status`,`create_user`,`create_int_timestamp`) ' .
+            'VALUES(:user,0,0,:currency,\'{}\',:status,:user,UNIX_TIMESTAMP())',
+            [ 'user' => $contractor, 'currency' => $currency, 'status' => $account_status_active ]
+          );
+          if (empty($result['id'])) $die(500, 'Database insert error.');
+          $contractor_account_id = $result['id'];
+        }
+        // Снимаем блокировку после получения аккаунта
+        try {
+          // Даже если здесь будет сбой, при закрытии соединения блокировка всё равно снимется.
+          $query('DO RELEASE_LOCK(:lock)', [ 'lock' => "{$account_lock_name}_{$contractor}" ]);
+        }
+        catch (Exception $e) {}
+
         $commission = !empty(taxi::$data['site_constants']['commission_deal']['value']) ? taxi::$data['site_constants']['commission_deal']['value'] : 0;
         $payout_amount = round($price * (1 - $commission / 100), 2);
         $result = $query(

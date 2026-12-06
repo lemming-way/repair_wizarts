@@ -107,7 +107,7 @@ function CreateDirect() {
     setShowOrderForm(false);
     setVisibleBlockPayment(true);
   };
-  
+
   const backToForm = () => {
     setShowOrderForm(true);
     setVisibleBlockPayment(false);

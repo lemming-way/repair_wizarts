@@ -4,9 +4,9 @@ import style from "./ClientTabs.module.css"
 
 export default function ClientTabs() {
 
-   
+
     return (
-        <>               
+        <>
             <div className={style.navigator_block} >
                 <Link className={`${style.link}  ${window.location.pathname === "/client/settings" ? "active2" : null}`} to="/client/settings">Профиль</Link>
                 <Link className={`${style.link}  ${window.location.pathname === "/client/settings/finance" ? "active2" : null}`} to='/client/settings/finance'>Финансы</Link>
