@@ -57,6 +57,7 @@ import { useProducts } from './state/site-data';
 import { setGlobal } from './state/global';
 import { useNotifications } from './state/notifications/NotificationsContext';
 
+import 'bootstrap/dist/css/bootstrap.min.css';
 import './styles/legacy/swiper.css';
 
 function App() {
