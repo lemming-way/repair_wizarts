@@ -3,12 +3,14 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from "react-router-dom";
 import { QueryClientProvider } from '@tanstack/react-query';
 import {CustomProvider} from 'rsuite';
+
 import 'rsuite/Dropdown/styles/index.css';
+import 'bootstrap/dist/css/bootstrap.min.css';
+import './app/styles/legacy/swiper.css';
+import "./app/App.scss"
 
 import { queryClient } from './app/state/queryClient';
 import { QueryDevtools } from './app/dev/QueryDevtools';
-import "./app/App.scss"
-
 import App from './app';
 import reportWebVitals from './reportWebVitals';
 import { NotificationsProvider } from './app/state/notifications/NotificationsContext';
