@@ -1588,6 +1588,74 @@ h4.heading {
   text-align: center;
 }
 
+
+@media (max-width: 600px) {
+    .commentChildren {
+        padding-left:12px
+    }
+
+    .commentAuthorName {
+        font-size: 18px
+    }
+
+    .commentText {
+        font-size: 16px
+    }
+
+    .commentItemOwn {
+        margin: 0 -8px;
+        padding: 16px 8px
+    }
+}
+
+@media (max-width: 1023.98px) {
+    .articlesMain {
+        order:2
+    }
+
+    .articlesAside {
+        order: 1
+    }
+}
+
+@media (min-width: 768px) {
+    .articleHeroTitle,.articlesHeroTitle {
+        font-size:40px
+    }
+
+    .articleContentCard,.articlesContentCard {
+        padding: 40px
+    }
+
+    .articlesGrid,.otherArticlesGrid {
+        grid-template-columns: repeat(2,minmax(0,1fr))
+    }
+}
+
+@media (min-width: 1024px) {
+    .articleLayout,.articlesLayout {
+        grid-template-columns:minmax(0,1fr) 250px
+    }
+
+    .articleAside,.articlesAside {
+        display: block
+    }
+
+    .filtersToggle {
+        display: none
+    }
+
+    .otherArticlesGrid {
+        grid-template-columns: repeat(3,minmax(0,1fr))
+    }
+}
+
+@media (min-width: 1100px) {
+    .articlesGrid {
+        grid-template-columns:repeat(3,minmax(0,1fr))
+    }
+}
+
 @media (max-width: 767px) {
   .renderer {
     gap: 20px;

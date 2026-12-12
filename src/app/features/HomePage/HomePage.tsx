@@ -2,7 +2,7 @@ import React, {useEffect} from 'react';
 
 import HeroSection from "./HeroSection/HeroSection";
 import WhyChooseUsBlock from "./WhyChooseUsBlock/WhyChooseUsBlock";
-import Articles from "app/components/Home/Articles";
+import Articles from "app/features/articles/ArticlesGallery";
 import Order from "app/components/Home/Order";
 // import Loader from "app/components/Loader/Loader";
 import { useLanguage } from 'app/state/language';

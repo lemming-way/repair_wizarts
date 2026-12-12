@@ -46,7 +46,7 @@ import WalletHistory from './components/ChoiceOfReplenishmentMethod/WalletHistor
 // import AddedDevicesPage from './components/Orders/AddedDevicesPage';
 //~ import FChatKirill from './components/full-chat/fakeChat/Kirill';
 import Chat from './features/chat';
-import Home from './components/Home';
+import Home from './features/HomePage';
 import FinanceClient from './components/Settings/FinanceClient';
 import ContractorLayout from './layout/ContractorLayout';
 //~ import MyOffer from './components/myoffer';

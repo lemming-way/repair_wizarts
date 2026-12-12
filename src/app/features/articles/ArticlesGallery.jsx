@@ -7,9 +7,9 @@ import 'swiper/css/navigation';
 
 import { useArticles } from 'app/state/articles';
 import { useLanguage } from 'app/state/language';
-import ArticleCard from 'app/features/articles/components/ArticleCard';
-import styles from '../../styles/home/HomeSections.module.scss';
-import '../../styles/legacy/swiper.css';
+import ArticleCard from './ArticleCard';
+import styles from 'app/styles/home/HomeSections.module.scss';
+import 'app/styles/legacy/swiper.css';
 
 function Articles() {
   const text = useLanguage();
