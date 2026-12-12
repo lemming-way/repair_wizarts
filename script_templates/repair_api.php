@@ -4237,6 +4237,280 @@ $out = call_user_func(function() {
 
       return [ 'count' => $count, 'transactions' => $transactions ];
 
+    // ===============================================
+    //                  Статьи и комментарии
+    // ===============================================
+
+    // Список статей
+    case 'getArticles':
+      $avatar_base = "https://$_SERVER[HTTP_HOST]" . FILE_PATH;
+      $result = $query(
+        'SELECT ' .
+          '`p`.`id_blog_post` AS `id`,' .
+          '`p`.`id_blog_topic` AS `topic_id`,' .
+          '`t`.`name` AS `topic_name`,' .
+          '`p`.`name` AS `title`,' .
+          'JSON_VALUE(`p`.`value`,\'$.published_at\') AS `published_at`,' .
+          'JSON_VALUE(`p`.`value`,\'$.summary\') AS `excerpt`,' .
+          '`p`.`value`->\'$.cover\' AS `cover`,' .
+          'DATE_FORMAT(CONVERT_TZ(NULLIF(`p`.`create_datetime`,0),@@time_zone,\'+00:00\'),\'%Y-%m-%dT%H:%i:%sZ\') AS `created_at`,' .
+          'DATE_FORMAT(CONVERT_TZ(NULLIF(`p`.`last_edit_datetime`,0),@@time_zone,\'+00:00\'),\'%Y-%m-%dT%H:%i:%sZ\') AS `updated_at`,' .
+          'JSON_OBJECT(' .
+            '\'id\',`u`.`id_user`,' .
+            '\'name\',CONCAT_WS(\' \',NULLIF(TRIM(`u`.`name`),\'\'),NULLIF(TRIM(`u`.`middle`),\'\'),NULLIF(TRIM(`u`.`family`),\'\')),' .
+            '\'avatar\',IF(`u`.`photo_link`<>\'\',CONCAT(:baseUrl,`u`.`photo_link`),\'\'),' .
+            '\'role\',`u`.`id_role`' .
+          ') AS `author`,' .
+          '`c`.`count` AS `comments_count` ' .
+        'FROM (SELECT * FROM `blog_post` WHERE JSON_VALID(`value`) LIMIT 18446744073709551615) `p` ' .
+        'JOIN (SELECT `id_blog_post`,COUNT(1) `count` FROM `blog_comment` WHERE `deleted`=0 GROUP BY `id_blog_post`) `c` ' .
+          'ON `c`.`id_blog_post`=`p`.`id_blog_post`' .
+        'JOIN `blog_topic` `t` ON `t`.`id_blog_topic`=`p`.`id_blog_topic` ' .
+        'JOIN `users` `u` ON `u`.`id_user`=`p`.`id_user` ' .
+        'WHERE `p`.`value`->>\'$.format_version\'=\'1.4\' AND `p`.`value`->>\'$.status\'=\'published\' ' .
+        'ORDER BY `p`.`create_datetime` DESC,`p`.`id_blog_post` DESC',
+        [ 'baseUrl' => $avatar_base ],
+        [
+          'json_fields' => ['cover', 'author'],
+          'numeric_fields' => ['id', 'topic_id', 'author_id', 'author_role', 'comments_count']
+        ]
+      );
+      return $result;
+
+    // Детальная страница статьи
+    case 'getArticleById':
+      $article_id = isset($data['id']) ? intval($data['id']) : 0;
+      if ($article_id <= 0) $die(400, 'Article ID not set.');
+      $avatar_base = "https://$_SERVER[HTTP_HOST]" . FILE_PATH;
+      $result = $query_one(
+        'SELECT ' .
+          '`p`.`id_blog_post` AS `id`,' .
+          '`p`.`id_blog_topic` AS `topic_id`,' .
+          '`t`.`name` AS `topic_name`,' .
+          '`p`.`name` AS `title`,' .
+          'JSON_VALUE(`p`.`value`,\'$.published_at\') AS `published_at`,' .
+          'JSON_VALUE(`p`.`value`,\'$.summary\') AS `excerpt`,' .
+          '`p`.`value`->\'$.cover\' AS `cover`,' .
+          '`p`.`value`->>\'$.format_version\' AS `format_version`,' .
+          '`p`.`value`->>\'$.blocks\' AS `blocks`,' .
+          'DATE_FORMAT(CONVERT_TZ(NULLIF(`p`.`create_datetime`,0),@@time_zone,\'+00:00\'),\'%Y-%m-%dT%H:%i:%sZ\') AS `created_at`,' .
+          'DATE_FORMAT(CONVERT_TZ(NULLIF(`p`.`last_edit_datetime`,0),@@time_zone,\'+00:00\'),\'%Y-%m-%dT%H:%i:%sZ\') AS `updated_at`,' .
+          'JSON_OBJECT(' .
+            '\'id\',`u`.`id_user`,' .
+            '\'name\',CONCAT_WS(\' \',NULLIF(TRIM(`u`.`name`),\'\'),NULLIF(TRIM(`u`.`middle`),\'\'),NULLIF(TRIM(`u`.`family`),\'\')),' .
+            '\'avatar\',IF(`u`.`photo_link`<>\'\',CONCAT(:baseUrl,`u`.`photo_link`),\'\'),' .
+            '\'role\',`u`.`id_role`' .
+          ') AS `author`,' .
+          '(SELECT COUNT(1) FROM `blog_comment` `c` WHERE `c`.`id_blog_post`=`p`.`id_blog_post` AND `c`.`deleted`=0) AS `comments_count` ' .
+        'FROM (SELECT * FROM `blog_post` WHERE `id_blog_post`=:id AND JSON_VALID(`value`) LIMIT 1) `p` ' .
+        'JOIN `blog_topic` `t` ON `t`.`id_blog_topic`=`p`.`id_blog_topic` ' .
+        'JOIN `users` `u` ON `u`.`id_user`=`p`.`id_user` ' .
+        'WHERE `p`.`value`->>\'$.format_version\'=\'1.4\' AND `p`.`value`->>\'$.status\'=\'published\' ',
+        [ 'id' => $article_id, 'baseUrl' => $avatar_base ],
+        [
+          'json_fields' => ['cover', 'blocks', 'author'],
+          'numeric_fields' => ['id', 'topic_id', 'author_id', 'author_role', 'comments_count']
+        ]
+      );
+      if (!$result) $die(404, 'Article not found.');
+      return $result;
+
+    // Комментарии статьи
+    case 'getArticleComments':
+      $article_id = isset($data['articleId']) ? intval($data['articleId']) : 0;
+      if ($article_id <= 0) $die(400, 'Article ID not set.');
+      $result = $query_one(
+        'SELECT 1 FROM `blog_post` `p` WHERE `p`.`id_blog_post`=:article AND `p`.`value`->>\'$.status\'=\'published\'',
+        [ 'article' => $article_id ]
+      );
+      if (!$result) $die(404, 'Article not found.');
+      $avatar_base = "https://$_SERVER[HTTP_HOST]" . FILE_PATH;
+      return $query(
+        'SELECT ' .
+          '`c`.`id_blog_comment` AS `id`,' .
+          '`c`.`id_blog_post` AS `article_id`,' .
+          '`c`.`parent_id`,' .
+          'IF(`c`.`deleted`=1,\'\',`c`.`value`) AS `text`,' .
+          '`c`.`deleted`,' .
+          'DATE_FORMAT(CONVERT_TZ(NULLIF(`c`.`create_datetime`,0),@@time_zone,\'+00:00\'),\'%Y-%m-%dT%H:%i:%sZ\') AS `created_at`,' .
+          'DATE_FORMAT(CONVERT_TZ(NULLIF(`c`.`last_edit_datetime`,0),@@time_zone,\'+00:00\'),\'%Y-%m-%dT%H:%i:%sZ\') AS `updated_at`,' .
+          'LEAD(`c`.`id_blog_comment`) OVER(PARTITION BY `c`.`parent_id` ORDER BY `c`.`id_blog_comment` ASC) IS NULL AS `is_last`,' .
+          'JSON_OBJECT(' .
+            '\'id\',`u`.`id_user`,' .
+            '\'name\',CONCAT_WS(\' \',NULLIF(TRIM(`u`.`name`),\'\'),NULLIF(TRIM(`u`.`middle`),\'\'),NULLIF(TRIM(`u`.`family`),\'\')),' .
+            '\'avatar\',IF(`u`.`photo_link`<>\'\',CONCAT(:baseUrl,`u`.`photo_link`),\'\'),' .
+            '\'role\',`u`.`id_role`' .
+          ') AS `author` ' .
+        'FROM `blog_comment` `c` ' .
+        'JOIN `users` `u` ON `u`.`id_user`=`c`.`id_user` ' .
+        'WHERE `c`.`id_blog_post`=:article ' .
+        'ORDER BY `c`.`id_blog_comment` ASC',
+        [ 'article' => $article_id, 'baseUrl' => $avatar_base ],
+        [
+          'json_fields' => ['author'],
+          'numeric_fields' => ['id', 'article_id', 'parent_id', 'deleted', 'is_last']
+        ]
+      );
+
+    // Добавить комментарий или ответ
+    case 'addArticleComment':
+      if ($context['u_id'] <= 0) $die(401, 'Unauthorized.');
+      $article_id = isset($data['articleId']) ? intval($data['articleId']) : 0;
+      if ($article_id <= 0) $die(400, 'Article ID not set.');
+      if (isset($data['parentId'])) {
+        $parent_id = intval($data['parentId']);
+        if ($parent_id <= 0) $die(400, 'Invalid parent comment ID.');
+      }
+      else {
+        $parent_id = null;
+      }
+      $text = isset($data['text']) ? trim(strval($data['text'])) : '';
+      if ($text === '') $die(400, 'Comment text not set.');
+      if (mb_strlen($text, 'UTF-8') > 2048) $die(400, 'Comment text is too long.');
+
+      $query_transaction();
+
+      if ($parent_id === null) {
+        $result = $query_one(
+          'SELECT 1 FROM `blog_post` ' .
+          'WHERE `id_blog_post`=:article AND `value`->>\'$.status\'=\'published\' FOR SHARE',
+          [ 'article' => $article_id ]
+        );
+        if (!$result) $die(404, 'Article not found.');
+      }
+      else {
+        $result = $query_one(
+          'SELECT `c`.`id_blog_post`=:article `valid`,`p`.`id_blog_post` IS NOT NULL AS `found` ' .
+          'FROM `blog_comment` `c` ' .
+          'LEFT JOIN `blog_post` `p` ON `p`.`id_blog_post`=:article AND `p`.`value`->>\'$.status\'=\'published\' ' .
+          'WHERE `c`.`id_blog_comment`=:parent FOR SHARE',
+          [ 'parent' => $parent_id, 'article' => $article_id ],
+          [ 'numeric_fields' => ['valid', 'found'] ]
+        );
+        if (!$result) $die(400, 'Parent comment not found.');
+        if (!$result['valid']) $die(400, 'Parent comment belongs to another article.');
+        if (!$result['found']) $die(404, 'Article not found.');
+      }
+
+      $ret = $query(
+        'INSERT INTO `blog_comment`(`id_blog_post`,`parent_id`,`id_user`,`value`,`deleted`,`create_datetime`) ' .
+        'VALUES(:article,:parent,:user,:text,0,NOW(0))',
+        [ 'article' => $article_id, 'parent' => $parent_id, 'user' => $context['u_id'], 'text' => $text ]
+      );
+      if (empty($ret['id'])) $die(500, 'Database insert error.');
+      $query_commit();
+      return $ret;
+
+    // Редактировать комментарий
+    case 'editArticleComment':
+      if ($context['u_id'] <= 0) $die(401, 'Unauthorized.');
+      $comment_id = isset($data['id']) ? intval($data['id']) : 0;
+      if ($comment_id <= 0) $die(400, 'Comment ID not set.');
+      $text = isset($data['text']) ? trim(strval($data['text'])) : '';
+      if ($text === '') $die(400, 'Comment text not set.');
+      if (mb_strlen($text, 'UTF-8') > 2048) $die(400, 'Comment text is too long.');
+
+      $result = $query_one(
+        'SELECT `id_blog_post` AS `article_id`,`parent_id`,`id_user`,`deleted` ' .
+        'FROM `blog_comment` WHERE `id_blog_comment`=:id',
+        [ 'id' => $comment_id ],
+        [ 'numeric_fields' => [ 'article_id', 'parent_id', 'id_user', 'deleted' ] ]
+      );
+      if (!$result) $die(404, 'Comment not found.');
+      if ($result['id_user'] !== $context['u_id']) $die(403, 'User can only change their own comments.');
+      if ($result['deleted'] !== 0) $die(400, 'Comment is deleted.');
+      $article_id = $result['article_id'];
+      $parent_id = $result['parent_id'];
+
+      $query_transaction();
+      if ($parent_id === null) {
+        // Корневые комментарии: блокируем статью, чтобы сериализовать изменения корневой группы.
+        $result = $query_one(
+          'SELECT 1 FROM `blog_post` WHERE `id_blog_post`=:article AND `value`->>\'$.status\'=\'published\' FOR UPDATE',
+          [ 'article' => $article_id ]
+        );
+        if (!$result) $die(404, 'Article not found.');
+        $result = $query_one(
+          'SELECT 1 FROM `blog_comment` ' .
+          'WHERE `id_blog_post`=:article AND `parent_id` IS NULL AND `id_blog_comment`>:id LIMIT 1 FOR SHARE',
+          [ 'article' => $article_id, 'id' => $comment_id ]
+        );
+      }
+      else {
+        // Ответы: блокируем только родительский комментарий, чтобы независимые ветки одной статьи не ждали друг друга.
+        $rsult = $query_one(
+          'SELECT 1 FROM `blog_comment` `c` JOIN `blog_post` `p` ' .
+          'WHERE `c`.`id_blog_comment`=:parent AND `p`.`id_blog_post`=:article AND `p`.`value`->>\'$.status\'=\'published\' ' .
+          'FOR UPDATE OF `c` FOR SHARE OF `p`',
+          [ 'article' => $article_id, 'parent' => $parent_id ]
+        );
+        if (!$result) $die(404, 'Article not found.');
+        $result = $query_one(
+          'SELECT 1 FROM `blog_comment` WHERE `parent_id`=:parent AND `id_blog_comment`>:id LIMIT 1 FOR SHARE',
+          [ 'parent' => $parent_id, 'id' => $comment_id ]
+        );
+      }
+      if (!empty($result)) $die(400, 'Comment not editable.');
+
+      $query(
+        'UPDATE `blog_comment` SET `value`=:text,`last_edit_datetime`=NOW(0),`last_edit_user`=:user ' .
+        'WHERE `id_blog_comment`=:id AND `deleted`=0',
+        [ 'id' => $comment_id, 'text' => $text, 'user' => $context['u_id'] ]
+      );
+      $query_commit();
+      return [ 'ok' => true ];
+
+    // Удалить комментарий (мягко, чтобы сохранить ветку)
+    case 'deleteArticleComment':
+      if ($context['u_id'] <= 0) $die(401, 'Unauthorized.');
+      $comment_id = isset($data['id']) ? intval($data['id']) : 0;
+      if ($comment_id <= 0) $die(400, 'Comment ID not set.');
+
+      $result = $query_one(
+        'SELECT `id_blog_post` AS `article_id`,`parent_id`,`id_user`,`deleted` ' .
+        'FROM `blog_comment` WHERE `id_blog_comment`=:id',
+        [ 'id' => $comment_id ],
+        [ 'numeric_fields' => [ 'article_id', 'parent_id', 'id_user', 'deleted' ] ]
+      );
+      if (!$result) $die(404, 'Comment not found.');
+      if ($result['id_user'] !== $context['u_id']) $die(403, 'User can only delete their own comments.');
+      if ($result['deleted'] !== 0) $die(400, 'Comment is deleted.');
+      $article_id = $result['article_id'];
+      $parent_id = $result['parent_id'];
+
+      $query_transaction();
+      if ($parent_id === null) {
+        // Корневые комментарии: блокируем статью, чтобы сериализовать изменения корневой группы.
+        $query(
+          'SELECT 1 FROM `blog_post` WHERE `id_blog_post`=:article FOR UPDATE',
+          [ 'article' => $article_id ]
+        );
+        $result = $query_one(
+          'SELECT 1 FROM `blog_comment` ' .
+          'WHERE `id_blog_post`=:article AND `parent_id` IS NULL AND `id_blog_comment`>:id LIMIT 1 FOR SHARE',
+          [ 'article' => $article_id, 'id' => $comment_id ]
+        );
+      }
+      else {
+        // Ответы: блокируем только родительский комментарий, чтобы независимые ветки одной статьи не ждали друг друга.
+        $query(
+          'SELECT 1 FROM `blog_comment` WHERE `id_blog_comment`=:parent FOR UPDATE',
+          [ 'parent' => $parent_id ]
+        );
+        $result = $query_one(
+          'SELECT 1 FROM `blog_comment` WHERE `parent_id`=:parent AND `id_blog_comment`>:id LIMIT 1 FOR SHARE',
+          [ 'parent' => $parent_id, 'id' => $comment_id ]
+        );
+      }
+      if (!empty($result)) $die(400, 'Comment not deletable.');
+      $query(
+        'UPDATE `blog_comment` SET `deleted`=1,`last_edit_datetime`=NOW(0),`last_edit_user`=:user ' .
+        'WHERE `id_blog_comment`=:id AND `deleted`=0',
+        [ 'id' => $comment_id, 'user' => $context['u_id'] ]
+      );
+      $query_commit();
+      return [ 'ok' => true ];
+
     default:
       $die(400, 'Unknown action.');
     }

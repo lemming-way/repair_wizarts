@@ -88,7 +88,7 @@ interface UserBaseData {
   /** Идентификатор пользователя. */
   id: number;
   /** Роль пользователя. */
-  role: UserRole;
+  role: UserRole.Client | UserRole.Contractor;
   /** Имя пользователя. */
   name: string;
   /** Фамилия пользователя. */
