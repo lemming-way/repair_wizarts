@@ -35,7 +35,9 @@ export enum UserRole {
   /** Клиент */
   Client = 1,
   /** Мастер */
-  Contractor = 2
+  Contractor = 2,
+  /** Администратор */
+  Administrator = 4
 }
 
 /**
