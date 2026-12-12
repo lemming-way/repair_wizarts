@@ -41,7 +41,7 @@ import Offers from './features/orders/client/list/Offers';
 // import AddedDevicesPage from './components/Orders/AddedDevicesPage';
 //~ import FChatKirill from './components/full-chat/fakeChat/Kirill';
 import Chat from './features/chat';
-import Home from './components/Home';
+import Home from './features/HomePage';
 import ContractorLayout from './layout/ContractorLayout';
 //~ import MyOffer from './components/myoffer';
 import Order from './features/orders/client/manage/Order';
