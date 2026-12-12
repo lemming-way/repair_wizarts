@@ -1,19 +1,23 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import ArticleComment from '../components/ArticleComment';
+import ArticleComment from '../ArticleComment';
+
+jest.mock('app/state/language', () => ({
+  useLanguage: () => (s => s)
+}));
 
 const comment = {
   id: 10,
-  article_id: 1,
-  parent_id: null,
+  articleId: 1,
+  parentId: null,
   author: { id: 1, name: 'Автор', avatar: '', role: 1 },
   text: '',
-  created_at: '2026-11-04T10:00:00Z',
-  updated_at: null,
+  createdAt: new Date('2026-11-04T10:00:00Z'),
+  updatedAt: null,
   deleted: true,
-  can_edit: false,
-  can_delete: false,
+  isEditable: false,
+  isDeletable: false,
   children: [],
 };
 
@@ -24,15 +28,14 @@ describe('ArticleComment', () => {
     render(
       <ArticleComment
         comment={comment}
-        currentUserId={2}
-        allowGuestTesting={false}
+        currentUserId={1}
         onReply={onReply}
         onEdit={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
 
-    expect(screen.getByText('Комментарий удалён')).toBeInTheDocument();
+    expect(screen.getByText('This comment has been deleted.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ответить' }));
 
     expect(screen.getByPlaceholderText(/Ответ на комментарий/)).toBeInTheDocument();

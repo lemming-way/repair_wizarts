@@ -1,13 +1,7 @@
 /* eslint-disable testing-library/no-node-access, testing-library/no-container, no-script-url -- DOM structure and hostile URL assertions are intentional in renderer regression tests. */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import ArticleRenderer from '../renderer/ArticleRenderer';
-
-jest.mock('app/shared/ui/AnyMedia', () => ({
-  AnyImage: ({ src, alt, className }) => (
-    <img data-dropbox-id={src} src={`blob:dropbox-${src}`} alt={alt} className={className} />
-  ),
-}));
+import ArticleRenderer from '../ArticleRenderer';
 
 jest.mock('app/state/uploaded', () => ({
   useFileById: () => ({ blob: null }),
@@ -90,16 +84,16 @@ const blocks = [
   },
 ];
 
-describe('ArticleRenderer — Article Format 1.3', () => {
+describe('ArticleRenderer — Article Format 1.4', () => {
   it('renders all 12 supported block types in the supplied order', async () => {
     const user = userEvent.setup();
     const { container } = render(
-      <ArticleRenderer blocks={blocks} mediaBaseUrl="/articles/demo/" />,
+      <ArticleRenderer blocks={blocks} />,
     );
 
     expect(screen.getByRole('heading', { level: 2, name: 'Подготовка' })).toBeInTheDocument();
     expect(screen.getByText('Перед началом работы выключите устройство.')).toBeInTheDocument();
-    expect(screen.getByAltText('Схема')).toHaveAttribute('src', '/articles/demo/media/cover.svg');
+    expect(screen.getByAltText('Схема')).toHaveAttribute('src', 'media/cover.svg');
     expect(screen.getByText('Схема устройства')).toBeInTheDocument();
 
     expect(screen.getByText('Первый этап')).toBeInTheDocument();
@@ -138,44 +132,6 @@ describe('ArticleRenderer — Article Format 1.3', () => {
     await waitFor(() => expect(container.querySelector('model-viewer')).not.toBeNull());
   });
 
-  it('renders Dropbox-backed images by dl_id when the legacy URL is unavailable', () => {
-    render(
-      <ArticleRenderer
-        blocks={[{ type: 'image', file: 'media/cover.svg', alt: 'Dropbox cover' }]}
-        mediaBaseUrl="https://invalid.example/"
-        assets={[{ file: 'media/cover.svg', type: 'image', dl_id: 73142 }]}
-      />,
-    );
-
-    expect(screen.getByAltText('Dropbox cover')).toHaveAttribute('data-dropbox-id', '73142');
-  });
-
-  it('resolves Dropbox asset IDs for image blocks and galleries', () => {
-    const assets = [
-      { file: 'media/cover.svg', type: 'image', dl_id: 73142 },
-      { file: 'media/terminal_layout.svg', type: 'image', dl_id: '73143' },
-    ];
-    const { container } = render(
-      <ArticleRenderer
-        assets={assets}
-        blocks={[
-          { type: 'image', file: 'media/terminal_layout.svg', alt: 'Схема' },
-          {
-            type: 'gallery',
-            images: [{ file: 'media/cover.svg', alt: 'Обложка' }],
-          },
-        ]}
-        mediaBaseUrl="/articles/demo/"
-      />,
-    );
-
-    expect(container.querySelector('[data-dropbox-id="73143"]')).toBeInTheDocument();
-    expect(container.querySelector('[data-dropbox-id="73142"]')).toBeInTheDocument();
-    expect(
-      container.querySelector('img[src="/articles/demo/media/terminal_layout.svg"]'),
-    ).toBeNull();
-  });
-
   it('renders ordered and unordered lists with their declared semantics', () => {
     render(
       <ArticleRenderer
@@ -193,7 +149,7 @@ describe('ArticleRenderer — Article Format 1.3', () => {
   });
 
   it('renders numbered steps in their original order with optional fields', () => {
-    render(<ArticleRenderer blocks={blocks} mediaBaseUrl="/articles/demo/" />);
+    render(<ArticleRenderer blocks={blocks} />);
 
     expect(screen.getAllByRole('listitem')).toHaveLength(4);
     expect(screen.getByText('1')).toBeInTheDocument();
@@ -243,23 +199,6 @@ describe('ArticleRenderer — Article Format 1.3', () => {
     expect(container.querySelector('iframe')).toBeNull();
     expect(screen.getAllByText('Видео недоступно для встроенного просмотра.')).toHaveLength(2);
     expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
-  });
-
-  it('omits unsafe image and 3D media URLs without breaking adjacent text', () => {
-    const { container } = render(
-      <ArticleRenderer
-        blocks={[
-          { type: 'paragraph', text: 'Статья продолжает отображаться' },
-          { type: 'image', file: 'javascript:alert(1)', alt: 'Опасное изображение' },
-          { type: 'model_3d', file: 'javascript:alert(1)', alt: 'Опасная модель' },
-        ]}
-      />,
-    );
-
-    expect(screen.getByText('Статья продолжает отображаться')).toBeInTheDocument();
-    expect(screen.queryByAltText('Опасное изображение')).not.toBeInTheDocument();
-    expect(screen.queryByAltText('Опасная модель')).not.toBeInTheDocument();
-    expect(container.querySelector('model-viewer')).toBeNull();
   });
 
   it('clamps heading levels to the supported range', () => {

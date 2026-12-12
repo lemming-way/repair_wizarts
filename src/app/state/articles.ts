@@ -1,265 +1,214 @@
 /**
- * Consolidated state module for Articles & Comments feature.
- * Replaces: state/api/blog.ts, hooks/useBlog.ts, queries/blogKeys.ts
+ * Консолидированный модуль состояния для статей и комментариев:
+ * парсинг, нормализация данных, React Query хуки.
  */
+import { QueryClient, useMutation, useQuery } from '@tanstack/react-query';
+
 import CONFIG from 'config';
+import { useUser, UserRole } from './user';
+import { authorizedUserId } from './auth';
+import { API_BASE_URL } from './api/request';
+import * as api from './api/article';
+import { cutString, countUnicodeChars } from 'app/shared/lib/string';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUser } from './user';
+export type { ArticleBlock, ArticleAuthor } from './api/article';
 
-import { getBlocksPlainText, resolveArticleMedia } from 'app/shared/lib/articleContent';
-import { getLocalBlogArticleById, getLocalBlogArticles, type ArticleAsset, type ArticleBlock } from './api/localArticles';
-import { addLocalBlogPost, deleteLocalBlogPost, editLocalBlogPost, getLocalBlogPosts } from './api/localComments';
-import { post } from './api/request';
+const EXCERPT_TEXT_LIMIT = 240;
 
-// ============================================
-// Types (moved from state/api/blog.ts)
-// ============================================
+function resolveMediaURL(file?: string): string {
+  if (!file) return '';
+  if (/^(?:https?:)?\/\//i.test(file)) return file;
+  if (/^(?:data|blob):/i.test(file)) return /^data:image\//i.test(file) ? file : '';
+  const dropboxMatch = file.match(/^dropbox:(\d+)$/i);
+  if (dropboxMatch) return `${API_BASE_URL}dropbox/file/${dropboxMatch[1]}`;
+  if (/^[a-z][a-z\d+.-]*:/i.test(file)) return '';
+  return file;
+}
 
-export type { ArticleAsset, ArticleBlock };
-
-export type BlogAuthor = {
+export type Article = {
   id: number;
-  name: string;
-  avatar: string;
-  role: number;
-};
-
-export type BlogArticle = {
-  id: number;
-  topic_id: number;
-  topic_name: string;
+  topicId: number;
+  topic: string;
   title: string;
-  content?: string;
+  author: api.ArticleAuthor;
+  createdAt: Date;
+  publishedAt: Date | null;
+  updatedAt: Date | null;
+  commentsCount: number;
+  formatVersion: string;
   excerpt: string;
-  cover_url: string | null;
-  cover_file_id?: number | null;
-  author: BlogAuthor;
-  created_at: string;
-  published_at?: string | null;
-  updated_at: string | null;
-  comments_count: number;
-  format_version?: string;
-  blocks?: ArticleBlock[];
-  assets?: ArticleAsset[];
-  technical_knowledge?: unknown;
-  media_base_url?: string;
-  source?: 'api' | 'local';
+  blocks: api.ArticleBlock[];
+  charLength: number;
+  coverUrl: string;
 };
 
-export type BlogComment = {
+/** Комментарий к статье. */
+export type ArticleComment = {
   id: number;
-  article_id: number;
-  parent_id: number | null;
-  author: BlogAuthor;
-  text: string;
-  created_at: string;
-  updated_at: string | null;
-  deleted: boolean;
-  can_edit: boolean;
-  can_delete: boolean;
-};
-
-// ============================================
-// Helpers (moved from state/api/blog.ts)
-// ============================================
-
-type ParsedArticleContent = {
-  format_version?: string;
-  summary?: string;
-  media_base_url?: string;
-  blocks: ArticleBlock[];
-  assets?: ArticleAsset[];
-  technical_knowledge?: unknown;
-  cover?: { file?: string };
-  cover_file_id?: number;
-};
-
-function buildExcerpt(text: string, limit = 240): string {
-  const trimmed = text.replace(/\s+/g, ' ').trim();
-  if (!trimmed) return '';
-  const chars = Array.from(trimmed);
-  if (chars.length <= limit) return trimmed;
-  return `${chars.slice(0, limit).join('').trimEnd()}…`;
-}
-
-function deriveMediaBaseUrl(coverUrl: string | null | undefined): string | undefined {
-  if (!coverUrl) return undefined;
-  const index = coverUrl.indexOf('/media/');
-  if (index === -1) return undefined;
-  return coverUrl.slice(0, index + 1);
-}
-
-const BLOG_SOURCE = process.env.REACT_APP_BLOG_SOURCE || CONFIG.BLOG?.source || 'local';
-const BLOG_API_PATH = process.env.REACT_APP_BLOG_API_PATH || 'script/template/repair_api';
-const BLOG_API_IS_VAR = process.env.REACT_APP_BLOG_API_IS_VAR !== '0';
-
-function buildBlogPayload(data: Record<string, unknown>) {
-  return {
-    ...(BLOG_API_IS_VAR ? { is_var: 1 } : {}),
-    s_t_data: data,
-  };
-}
-
-export const isLocalBlogSource = BLOG_SOURCE === 'local';
-
-/** Разбирает content, если бэкенд хранит статью как JSON формата 1.3. */
-export function parseArticleContent(content: string | undefined): ParsedArticleContent | null {
-  if (!content) return null;
-  const trimmed = content.trim();
-  if (!trimmed.startsWith('{')) return null;
-
-  try {
-    const parsed = JSON.parse(trimmed) as Partial<ParsedArticleContent>;
-    if (!parsed || !Array.isArray(parsed.blocks)) return null;
-    return {
-      format_version: parsed.format_version,
-      summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
-      media_base_url: typeof parsed.media_base_url === 'string' ? parsed.media_base_url : undefined,
-      blocks: parsed.blocks,
-      assets: parsed.assets,
-      technical_knowledge: parsed.technical_knowledge,
-      cover: parsed.cover,
-      cover_file_id: typeof parsed.cover_file_id === 'number' ? parsed.cover_file_id : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function normalizeBlogArticleContent(article: BlogArticle): BlogArticle {
-  const parsed = parseArticleContent(article.content);
-  if (!parsed) return article;
-
-  const mediaBaseUrl = parsed.media_base_url || article.media_base_url;
-  const coverAsset = parsed.cover?.file
-    ? [
-        ...(Array.isArray(article.assets) ? article.assets : []),
-        ...(Array.isArray(parsed.assets) ? parsed.assets : []),
-      ].find(
-        (asset) =>
-          asset?.file === parsed.cover?.file &&
-          Number.isSafeInteger(Number(asset.dl_id)) &&
-          Number(asset.dl_id) > 0,
-      )
-    : undefined;
-  const coverUrl = coverAsset
-    ? `dropbox:${Number(coverAsset.dl_id)}`
-    : parsed.cover?.file
-      ? resolveArticleMedia(parsed.cover.file, mediaBaseUrl)
-      : article.cover_url;
-  const parsedText = parsed.summary?.trim() || getBlocksPlainText(parsed.blocks);
-  const assetsByFile = new Map();
-  for (const asset of [
-    ...(Array.isArray(article.assets) ? article.assets : []),
-    ...(Array.isArray(parsed.assets) ? parsed.assets : []),
-  ]) {
-    if (asset?.file) assetsByFile.set(asset.file, asset);
-  }
-  const assets = Array.from(assetsByFile.values());
-
-  return {
-    ...article,
-    excerpt: parsedText ? buildExcerpt(parsedText) : article.excerpt,
-    cover_url: coverUrl || article.cover_url,
-    cover_file_id: parsed.cover_file_id || article.cover_file_id,
-    media_base_url: mediaBaseUrl || deriveMediaBaseUrl(coverUrl),
-    format_version: parsed.format_version || article.format_version || '1.3',
-    blocks: parsed.blocks,
-    technical_knowledge: parsed.technical_knowledge,
-  };
-}
-
-// ============================================
-// API Functions (moved from state/api/blog.ts)
-// ============================================
-
-export async function getBlogTopics(): Promise<BlogArticle[]> {
-  if (isLocalBlogSource) return getLocalBlogArticles();
-
-  const payload = buildBlogPayload({ action: 'getBlogTopics' });
-  const articles = await post<BlogArticle[]>(BLOG_API_PATH, payload);
-  return articles.map(normalizeBlogArticleContent);
-}
-
-export async function getBlogTopicById(id: number): Promise<BlogArticle> {
-  if (isLocalBlogSource) return getLocalBlogArticleById(id);
-
-  const payload = buildBlogPayload({ action: 'getBlogTopicById', id });
-  const article = await post<BlogArticle>(BLOG_API_PATH, payload);
-  return normalizeBlogArticleContent(article);
-}
-
-export async function getBlogPosts(articleId: number, viewerId = 0): Promise<BlogComment[]> {
-  if (isLocalBlogSource) return getLocalBlogPosts(articleId, viewerId);
-
-  const payload = buildBlogPayload({
-    action: 'getBlogPosts',
-    article_id: articleId,
-  });
-  return post<BlogComment[]>(BLOG_API_PATH, payload);
-}
-
-export async function addBlogPost(params: {
   articleId: number;
-  parentId?: number | null;
+  parentId: number | null;
+  author: api.ArticleAuthor;
   text: string;
-  author?: BlogAuthor;
-}): Promise<{ id: number }> {
-  if (isLocalBlogSource) {
-    return addLocalBlogPost({
-      articleId: params.articleId,
-      parentId: params.parentId,
-      text: params.text,
-      author: params.author,
-    });
-  }
+  createdAt: Date;
+  updatedAt: Date | null;
+  deleted: boolean;
+  isEditable: boolean;
+  isDeletable: boolean;
+};
 
-  const payload = buildBlogPayload({
-    action: 'addBlogPost',
-    article_id: params.articleId,
-    parent_id: params.parentId ?? undefined,
-    text: params.text,
-  });
-  return post<{ id: number }>(BLOG_API_PATH, payload);
+function buildPlainText(blocks: api.ArticleBlock[]) {
+  if (!Array.isArray(blocks)) return '';
+
+  return blocks
+    .map(block => {
+      const parts: string[] = [];
+
+      if (typeof block.text === 'string') parts.push(block.text);
+      if (typeof block.title === 'string') parts.push(block.title);
+      if (typeof block.caption === 'string') parts.push(block.caption);
+      if (typeof block.alt === 'string') parts.push(block.alt);
+
+      if (Array.isArray(block.items)) {
+        for (const item of block.items) {
+          if (typeof item === 'string') parts.push(item);
+          else if (item && typeof item === 'object') {
+            const entry = item as Record<string, unknown>;
+            if (typeof entry.title === 'string') parts.push(entry.title);
+            if (typeof entry.text === 'string') parts.push(entry.text);
+            if (typeof entry.caption === 'string') parts.push(entry.caption);
+          }
+        }
+      }
+
+      if (Array.isArray(block.headers)) {
+        parts.push(...block.headers.filter((header): header is string => typeof header === 'string'));
+      }
+
+      if (Array.isArray(block.rows)) {
+        for (const row of block.rows) {
+          if (Array.isArray(row)) {
+            parts.push(...row.filter((cell): cell is string => typeof cell === 'string'));
+          }
+        }
+      }
+
+      return parts.join(' ');
+    })
+    .join(' ').replace(/\s\s+/g, ' ').trim();
 }
 
-export async function editBlogPost(params: {
-  id: number;
-  text: string;
-  viewerId?: number;
-}): Promise<{ ok: boolean }> {
-  if (isLocalBlogSource) {
-    return editLocalBlogPost({
-      id: params.id,
-      text: params.text,
-      viewerId: params.viewerId || 0,
-    });
-  }
-
-  const payload = buildBlogPayload({
-    action: 'editBlogPost',
-    id: params.id,
-    text: params.text,
-  });
-  return post<{ ok: boolean }>(BLOG_API_PATH, payload);
+function buildExcerpt(text: string) {
+  const trimmed = text.replace(/\s+/g, ' ').trim();
+  const result = cutString(trimmed, EXCERPT_TEXT_LIMIT);
+  if (result.length === trimmed.length) return trimmed;
+  return `${result.trimEnd()}…`;
 }
 
-export async function deleteBlogPost(id: number, viewerId = 0): Promise<{ ok: boolean }> {
-  if (isLocalBlogSource) {
-    return deleteLocalBlogPost({ id, viewerId });
-  }
+/** Нормализует контент статьи, вычисляя обложки и выдержки. */
+function normalizeArticle(article: api.Article) {
+  const blocks = Array.isArray(article.blocks)
+    ? article.blocks
+      .filter(block => block?.type)
+      .map(block => {
+        const ret = { ...block };
+        if (block.file) ret.file = resolveMediaURL(String(block.file || ''));
+        if (block.images && Array.isArray(block.images)) {
+          if ('object' === typeof block.images[0]) {
+            ret.images = block.images.map(image =>
+              'object' === typeof image ?
+                {
+                  ...image,
+                  file: resolveMediaURL(String(image.file || ''))
+                } :
+              'string' === typeof image ?
+                resolveMediaURL(String(image || '')) :
+                image
+            );
+          }
+        }
+        if (block.items && Array.isArray(block.items)) {
+          ret.items = block.items.map(item =>
+            'object' === typeof item
+            ? {
+                ...item,
+                ...(item.image ? { image: resolveMediaURL(String(item.image || ''))} : null)
+              }
+            : item
+          );
+        }
+        return ret;
+      })
+    : [];
 
-  const payload = buildBlogPayload({
-    action: 'deleteBlogPost',
-    id,
-  });
-  return post<{ ok: boolean }>(BLOG_API_PATH, payload);
+  const plainText = buildPlainText(blocks);
+
+  const author = {
+    id: Number.isInteger(article.author?.id) && article.author.id > 0 ? article.author.id : 0,
+    name: String(article.author?.name || ''),
+    avatar: String(article.author?.avatar || ''),
+    role: Object.values(UserRole).includes(article.author.role) ? article.author.role : 0,
+  };
+
+  return {
+    id: Number.isInteger(article.id) && article.id > 0 ? article.id : 0,
+    topicId: Number.isInteger(article.topic_id) && article.topic_id > 0 ? article.topic_id : 0,
+    topic: String(article.topic_name ?? ''),
+    title: String(article.title ?? ''),
+    author,
+    createdAt: new Date(Date.parse(article.created_at) || 0),
+    publishedAt: article.published_at && Date.parse(article.published_at) ? new Date(article.published_at) : null,
+    updatedAt: article.updated_at && Date.parse(article.updated_at) ? new Date(article.updated_at) : null,
+    commentsCount: Number.isInteger(article.comments_count) && article.comments_count > 0 ? article.comments_count : 0,
+    excerpt: String(article.excerpt || '').trim() || buildExcerpt(plainText),
+    coverUrl: resolveMediaURL(String(article.cover?.file || '')),
+    formatVersion: String(article.format_version || ''),
+    charLength: countUnicodeChars(plainText),
+    blocks
+  } as Article;
 }
 
-// ============================================
-// React Query Keys & Hooks (consolidated from hooks/useBlog.ts)
-// ============================================
+/** Получить список нормализованных статей. */
+async function getArticles() {
+  const articles = await api.getArticles();
+  return articles.map(normalizeArticle);
+}
+
+/** Получить нормализованную статью по ID. */
+async function getArticleById(id: number) {
+  const article = await api.getArticleById(id);
+  return normalizeArticle(article);
+}
+
+/** Нормализует комментарии к статье, проверяя данные, поступившие от API. */
+function normalizeArticleComment(comment: api.ArticleComment, userId: number) {
+  const author = {
+    id: Number.isInteger(comment.author?.id) && comment.author.id > 0 ? comment.author.id : 0,
+    name: String(comment.author?.name || ''),
+    avatar: String(comment.author?.avatar || ''),
+    role: Object.values(UserRole).includes(comment.author.role) ? comment.author.role : 0,
+  };
+  
+  const deleted = !!comment.deleted && comment.deleted !== '0';
+
+  return {
+    id: Number(comment.id ?? 0),
+    articleId: Number(comment.article_id ?? 0),
+    parentId: Number.isInteger(comment.parent_id) ? comment.parent_id : null,
+    author,
+    text: String(comment.text || ''),
+    createdAt: new Date(Date.parse(comment.created_at) || 0),
+    updatedAt: comment.updated_at && Date.parse(comment.updated_at) ? new Date(comment.updated_at) : null,
+    deleted,
+    isEditable: !!comment.is_last && comment.is_last !== '0' && !deleted && userId > 0 && author.id === userId,
+    isDeletable: !!comment.is_last && comment.is_last !== '0' && !deleted && userId > 0 && author.id === userId,
+  } as ArticleComment;
+}
+
+/** Получить список нормализованных комментариев к статье. */
+async function getArticleComments(articleId: number, userId: number) {
+  const comments = await api.getArticleComments(articleId);
+  return comments.map(comment => normalizeArticleComment(comment, userId));
+}
 
 const ARTICLE_QUERY_KEYS = {
   all: ['articles'] as const,
@@ -270,82 +219,99 @@ const ARTICLE_QUERY_KEYS = {
   commentsRoot: (articleId: number) => [...ARTICLE_QUERY_KEYS.all, 'comments', articleId] as const,
 } as const;
 
-function toArticleAuthor(user: ReturnType<typeof useUser>['user']): BlogAuthor | undefined {
-  if (!user.id) return undefined;
-
-  return {
-    id: user.id,
-    name: user.fullname || user.name || 'Пользователь',
-    avatar: user.avatar || '',
-    role: Number(user.role) || 1,
-  };
-}
-
-function useInvalidateArticle(articleId: number) {
-  const queryClient = useQueryClient();
-
-  return () => {
-    queryClient.invalidateQueries({ queryKey: ARTICLE_QUERY_KEYS.commentsRoot(articleId) });
-    queryClient.invalidateQueries({ queryKey: ARTICLE_QUERY_KEYS.detail(articleId) });
-    queryClient.invalidateQueries({ queryKey: ARTICLE_QUERY_KEYS.list() });
-  };
+function invalidateArticle(queryClient: QueryClient, articleId: number) {
+  queryClient.invalidateQueries({ queryKey: ARTICLE_QUERY_KEYS.commentsRoot(articleId) });
+  queryClient.invalidateQueries({ queryKey: ARTICLE_QUERY_KEYS.detail(articleId) });
+  queryClient.invalidateQueries({ queryKey: ARTICLE_QUERY_KEYS.list() });
 }
 
 export function useArticles() {
   return useQuery({
     queryKey: ARTICLE_QUERY_KEYS.list(),
-    queryFn: getBlogTopics,
-    staleTime: 60_000,
+    queryFn: getArticles,
+    staleTime: CONFIG.API.articlesStaleTime ?? 60_000,
   });
 }
 
 export function useArticle(id: number) {
   return useQuery({
     queryKey: ARTICLE_QUERY_KEYS.detail(id),
-    queryFn: () => getBlogTopicById(id),
+    queryFn: () => getArticleById(id),
     enabled: Number.isInteger(id) && id > 0,
-    staleTime: 60_000,
+    staleTime: CONFIG.API.articlesStaleTime ?? 60_000,
   });
 }
 
-export function useArticleComments(articleId: number, userId = 0) {
+export function useArticleComments(articleId: number) {
+  const { user } = useUser();
   return useQuery({
-    queryKey: ARTICLE_QUERY_KEYS.comments(articleId, userId),
-    queryFn: () => getBlogPosts(articleId, userId),
+    queryKey: ARTICLE_QUERY_KEYS.comments(articleId, user.id ?? 0),
+    queryFn: () => getArticleComments(articleId, user.id ?? 0),
     enabled: Number.isInteger(articleId) && articleId > 0,
   });
 }
 
-export function useAddArticleComment(articleId: number) {
-  const invalidate = useInvalidateArticle(articleId);
+export function useAddArticleComment() {
   const { user } = useUser();
-
   return useMutation({
-    mutationFn: (params: { articleId: number; parentId?: number | null; text: string }) =>
-      addBlogPost({ ...params, author: toArticleAuthor(user) }),
-    onSuccess: invalidate,
+    mutationFn: async (params: { articleId: number; parentId: number | null; text: string }, { client }) => {
+      if (!user.id) throw new Error('User must be authorized.');
+      if (!params.articleId) throw new Error('Article ID not specified.');
+      if (user.id !== authorizedUserId()) throw new Error('User has changed.');
+      const result = await api.addArticleComment(params);
+      invalidateArticle(client, params.articleId);
+      return Number.isInteger(result.id) ? result.id : undefined;
+    }
   });
 }
 
 export function useEditArticleComment(articleId: number) {
-  const invalidate = useInvalidateArticle(articleId);
   const { user } = useUser();
-
   return useMutation({
-    mutationFn: (params: { id: number; text: string }) =>
-      editBlogPost({ ...params, viewerId: user.id || 0 }),
-    onSuccess: invalidate,
+    mutationFn: async (params: { id: number; text: string }, {client}) => {
+      if (!Number.isInteger(articleId) || articleId <= 0) throw new Error('Invalid article ID.');
+      if (!user.id) throw new Error('User must be authorized.');
+      if (!params.id) throw new Error('Comment ID not specified.');
+      if (!params.text) throw new Error('Comment text not specified.');
+      if (user.id !== authorizedUserId()) throw new Error('User has changed.');
+
+      const comments = await client.ensureQueryData({
+        queryKey: ARTICLE_QUERY_KEYS.comments(articleId, user.id),
+        queryFn: () => getArticleComments(articleId, user.id),
+      });
+      if (user.id !== authorizedUserId()) throw new Error('User has changed.');
+      const comment = comments.find(comment => comment.id === params.id);
+      if (!comment) throw new Error('Comment not found.');
+      if (!comment.isEditable) throw new Error('Comment not editable.');
+
+      const result = await api.editArticleComment(params);
+      invalidateArticle(client, articleId);
+      return result.ok === true;
+    }
   });
 }
 
 export function useDeleteArticleComment(articleId: number) {
-  const invalidate = useInvalidateArticle(articleId);
   const { user } = useUser();
-
   return useMutation({
-    mutationFn: (id: number) => deleteBlogPost(id, user.id || 0),
-    onSuccess: invalidate,
+    mutationFn: async (id: number, {client}) => {
+      if (!Number.isInteger(articleId) || articleId <= 0) throw new Error('Invalid article ID.');
+      if (!user.id) throw new Error('User must be authorized.');
+      if (!id) throw new Error('Comment ID not specified.');
+      if (user.id !== authorizedUserId()) throw new Error('User has changed.');
+
+      const comments = await client.ensureQueryData({
+        queryKey: ARTICLE_QUERY_KEYS.comments(articleId, user.id),
+        queryFn: () => getArticleComments(articleId, user.id),
+      });
+      if (user.id !== authorizedUserId()) throw new Error('User has changed.');
+      const comment = comments.find(comment => comment.id === id);
+      if (!comment) throw new Error('Comment not found.');
+      if (!comment.isDeletable) throw new Error('Comment not deletable.');
+
+      const result = await api.deleteArticleComment(id);
+      invalidateArticle(client, articleId);
+      return result.ok === true;
+    }
   });
 }
-
-export { ARTICLE_QUERY_KEYS };

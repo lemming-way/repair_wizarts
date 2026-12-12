@@ -2,43 +2,46 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-import Articles from '../components/Articles';
+import Articles from '../Articles';
 
 jest.mock('app/state/articles', () => ({
   useArticles: () => ({
     data: [
       {
         id: 1,
-        topic_name: 'Ремонт бытовой техники',
+        topicId: 1,
+        topic: 'Ремонт бытовой техники',
         title: 'Чайник не включается',
         excerpt: 'Проверка чайника',
-        cover_url: null,
+        coverUrl: null,
         author: { id: 0, name: 'Редакция', avatar: '', role: 0 },
-        created_at: '2026-11-04T10:00:00Z',
-        updated_at: null,
-        comments_count: 0,
+        createdAt: '2026-11-04T10:00:00Z',
+        updatedAt: null,
+        commentsCount: 0,
       },
       {
         id: 3,
-        topic_name: 'Ремонт другой техники',
+        topicId: 2,
+        topic: 'Ремонт другой техники',
         title: 'Статья без автора',
         excerpt: 'Проверка отсутствующего автора',
-        cover_url: null,
+        coverUrl: null,
         author: null,
-        created_at: '2026-11-04T10:00:00Z',
-        updated_at: null,
-        comments_count: 0,
+        createdAt: '2026-11-04T10:00:00Z',
+        updatedAt: null,
+        commentsCount: 0,
       },
       {
         id: 2,
-        topic_name: 'Ремонт смартфонов',
+        topicId: 3,
+        topic: 'Ремонт смартфонов',
         title: 'Смартфон не заряжается',
         excerpt: 'Проверка смартфона',
-        cover_url: null,
+        coverUrl: null,
         author: { id: 3, name: 'Мастер', avatar: '', role: 2 },
-        created_at: '2026-11-04T10:00:00Z',
-        updated_at: null,
-        comments_count: 0,
+        createdAt: '2026-11-04T10:00:00Z',
+        updatedAt: null,
+        commentsCount: 0,
       },
     ],
     isLoading: false,
@@ -51,7 +54,12 @@ jest.mock('app/state/articles', () => ({
 describe('Articles catalog', () => {
   it('opens the mobile filters panel and closes it after selecting a filter', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter
+        future={{
+          v7_startTransition: true,
+          v7_relativeSplatPath: true,
+        }}
+      >
         <Articles />
       </MemoryRouter>,
     );
@@ -68,7 +76,12 @@ describe('Articles catalog', () => {
 
   it('filters articles by author together with category', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter
+        future={{
+          v7_startTransition: true,
+          v7_relativeSplatPath: true,
+        }}
+      >
         <Articles />
       </MemoryRouter>,
     );
@@ -93,7 +106,12 @@ describe('Articles catalog', () => {
 
   it('filters by author when an article has no author metadata', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter
+        future={{
+          v7_startTransition: true,
+          v7_relativeSplatPath: true,
+        }}
+      >
         <Articles />
       </MemoryRouter>,
     );
@@ -108,7 +126,12 @@ describe('Articles catalog', () => {
 
   it('filters articles by category and resets the filter', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter
+        future={{
+          v7_startTransition: true,
+          v7_relativeSplatPath: true,
+        }}
+      >
         <Articles />
       </MemoryRouter>,
     );
